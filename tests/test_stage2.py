@@ -17,6 +17,7 @@ from hospital_ai.core.imaging import read_image
 from hospital_ai.core.jobs import JobError
 from hospital_ai.core.llm import Ollama
 from hospital_ai.core.ocr.service import Environment
+from hospital_ai.modules.note.evidence import highlights, locate_highlights, preview_annotations
 from test_stage1 import ExampleLLM, ORIGIN, book, csrf, login
 
 
@@ -112,6 +113,18 @@ def test_model_quotes_have_to_match_original_and_limit_highlight(tmp_path):
         assert re.findall(r"<mark>(.*?)</mark>", reader) == ["午前9時", "午後5時"]
         annotations = json.loads(unescape(re.search(r"data-regions='([^']*)'", reader)[1]))
         assert len([item for item in annotations if item["kind"] == "quote"]) == len("午前9時午後5時")
+        assert 'title="ポータルに戻る">院内AI基盤</a>' in reader and 'brand-mark' not in reader
+
+
+def test_wrapped_evidence_and_coarse_ocr_coordinates():
+    quote = '院内の窓口に関する案内。土曜はお休みです。受付番号は見本\n42を使用します。'
+    reference = dict(number=1, start=0, quote=quote)
+    reference['highlights'] = highlights(reference, '受付番号は見本42です。[1]')
+    spans = locate_highlights(quote, reference)
+    assert [quote[a:b] for a, b in spans] == ['受付番号は見本\n42']
+    line = dict(start=quote.index('受付番号'), end=len(quote), bounds=[5, 8, 180, 27], confidence=None)
+    assert preview_annotations([line], spans, None) == [{"kind": "quote-coarse", "bounds": line['bounds']}]
+    assert preview_annotations([line], [], (0, len(quote))) == [{"kind": "context", "bounds": line['bounds']}]
 
 
 def test_ocr_reread_updates_page_and_index(tmp_path):

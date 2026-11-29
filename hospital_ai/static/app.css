@@ -21,7 +21,8 @@ h2 { font-size: 1.16rem; margin-bottom: 1rem; }
 .site-bar, .layout { width: min(1200px, calc(100% - 3rem)); margin-inline: auto; }
 .site-bar { display: flex; flex-wrap: wrap; gap: .8rem 1.8rem; min-height: 4.8rem; align-items: center; padding-block: .65rem; }
 .brand { color: inherit; font-weight: 800; font-size: 1.12rem; display: inline-flex; gap: .6rem; align-items: center; text-decoration: none; }
-.brand-mark, .tile-icon { display: grid; place-items: center; width: 2.2rem; height: 2.2rem; border-radius: .65rem; background: var(--teal); color: #fff; font-weight: 700; }
+.tile-icon { display: grid; place-items: center; width: 2.2rem; height: 2.2rem; border-radius: .65rem; background: var(--teal); color: #fff; font-weight: 700; }
+.citation-context { outline: 1px solid #9a6b00; }
 .site-nav { display: flex; flex-wrap: wrap; gap: .35rem 1rem; font-size: .88rem; }
 .site-nav a { color: #34515f; text-decoration: none; padding-block: .3rem; }
 .site-nav a:hover { text-decoration: underline; }

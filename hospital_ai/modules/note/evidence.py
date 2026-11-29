@@ -8,6 +8,7 @@ EVIDENCE_PREFIX = "根拠JSON:"
 MAX_QUOTE = 96
 CITATIONS = re.compile(r"(?:\[[0-9]{1,9}\][ \t]*)+")
 SENTENCES = re.compile(r"(?:[^。！？!?\n.]|\.(?!\s|$))+(?:[。！？!?]|\.(?=\s|$))?")
+WRAPPED_SENTENCES = re.compile(r"[^。！？!?]+[。！？!?]?")
 
 
 def parse_answer(response):
@@ -68,11 +69,11 @@ def _closest_phrase(passage, claim):
     if len(normalized) < 4:
         return None
     numbers = set(re.findall(r"\d+", normalized, flags=re.ASCII))
-    ranked = []
-    for sentence in SENTENCES.finditer(passage):
+    ranked = {}
+    for sentence in [*SENTENCES.finditer(passage), *WRAPPED_SENTENCES.finditer(passage)]:
         visible = _normalized(sentence[0])
         candidate = "".join(char for _, char in visible)
-        if not numbers.issubset(re.findall(r"\d+", candidate, flags=re.ASCII)):
+        if numbers and not numbers.intersection(re.findall(r"\d+", candidate, flags=re.ASCII)):
             continue
         blocks = [block for block in SequenceMatcher(None, normalized, candidate, autojunk=False).get_matching_blocks()
                   if block.size >= 4 or block.size >= 2 and any(char.isdigit() for char in candidate[block.b:block.b + block.size])]
@@ -81,12 +82,11 @@ def _closest_phrase(passage, claim):
         score = sum(block.size for block in blocks)
         start = sentence.start() + visible[blocks[0].b][0]
         end = sentence.start() + visible[blocks[-1].b + blocks[-1].size - 1][0] + 1
-        if score >= max(4, len(normalized) * 0.45) and end - start <= MAX_QUOTE and score >= (end - start) * 0.45:
-            ranked.append((score, start, end))
-    ranked.sort(reverse=True)
-    if ranked and (len(ranked) == 1 or ranked[0][0] > ranked[1][0]):
-        _, start, end = ranked[0]
-        return start, end
+        if score >= max(4, len(normalized) * 0.30) and end - start <= MAX_QUOTE and score >= (end - start) * 0.40:
+            ranked[start, end] = score
+    best = sorted(ranked, key=ranked.get, reverse=True)
+    if best and (len(best) == 1 or ranked[best[0]] > ranked[best[1]]):
+        return best[0]
     return None
 
 
@@ -132,3 +132,36 @@ def locate_highlights(text, reference):
         else:
             merged.append((left, right))
     return merged
+
+
+def preview_annotations(regions, spans, context):
+    selected = {}
+    for start, end in spans:
+        exact = [i for i, part in enumerate(regions) if start <= part["start"] and part["end"] <= end]
+        if exact:
+            selected.update(dict.fromkeys(exact, "quote"))
+        else:
+            for i, part in enumerate(regions):
+                if start < part["end"] and part["start"] < end:
+                    selected.setdefault(i, "quote-coarse")
+    if context:
+        start, end = context
+        selected.update({i: "context" for i, part in enumerate(regions) if start < part["end"] and part["start"] < end})
+
+    annotations = []
+    for i, part in enumerate(regions):
+        kind = selected.get(i)
+        if not kind and part["confidence"] is not None and part["confidence"] < 0.7:
+            kind = "low"
+        if not kind:
+            continue
+        box = part["bounds"]
+        if kind == "context" and annotations and annotations[-1]["kind"] == "context":
+            left, top, right, bottom = annotations[-1]["bounds"]
+            x0, y0, x1, y1 = box
+            height = min(bottom - top, y1 - y0)
+            if height > 0 and min(bottom, y1) - max(top, y0) >= height * .6 and left <= x0 <= right + height:
+                annotations[-1]["bounds"] = [left, min(top, y0), max(right, x1), max(bottom, y1)]
+                continue
+        annotations.append({"bounds": box, "kind": kind})
+    return annotations

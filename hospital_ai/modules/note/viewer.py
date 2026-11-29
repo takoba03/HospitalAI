@@ -12,7 +12,7 @@ from ...core.jobs import JobError, STATES
 from ...core.storage import StorageClass
 from ...core.web import current_user, get_services, render, verify_csrf
 from .access import can_access, open_notebook
-from .evidence import highlights, locate_highlights
+from .evidence import find_quote, highlights, locate_highlights, preview_annotations
 
 
 router = APIRouter()
@@ -40,7 +40,7 @@ def read_reference(conn, user, book_id, source_id, message_id, citation, page):
     if row:
         for item in json.loads(row["citations"] or "[]"):
             if item["number"] == citation and item["source_id"] == source_id.hex and (page is None or item.get("page") in {None, page}):
-                if "highlights" not in item:
+                if not item.get("highlights"):
                     item["highlights"] = highlights(item, row["answer"] or "")
                 return item
     raise HTTPException(404, "この出典は開けません。回答の出典リンクから開き直してください。")
@@ -70,23 +70,20 @@ def source_view(request: Request, key: UUID, source_id: UUID, page: int | None =
                    details={"page": selected})
     if wanted is not None and pages and current is None:
         raise HTTPException(404, "該当するページが見つかりません。資料の一覧から選び直してください。")
-    bounds, text_parts, evidence = [], [], {}
+    bounds, text_parts, evidence, context = [], [], {}, None
     if current:
         evidence = json.loads(current["evidence"])
         text = current["text"]
         spans = locate_highlights(text, reference)
+        if reference and not spans:
+            context = find_quote(text, reference.get("quote"), reference["start"])
         cursor = 0
-        for start, end in spans:
-            text_parts.extend(((text[cursor:start], False), (text[start:end], True)))
+        for start, end in spans or ([context] if context else []):
+            text_parts.extend(((text[cursor:start], ""), (text[start:end], "context" if context else "quote")))
             cursor = end
-        if spans:
-            text_parts.append((text[cursor:], False))
-        for item in json.loads(current["regions"]):
-            # OCRで行全体の座標しかない場合、引用の外側まで画像を塗らない。
-            is_quote = any(start <= item["start"] and item["end"] <= end for start, end in spans)
-            low = item["confidence"] is not None and item["confidence"] < 0.7
-            if is_quote or low:
-                bounds.append({"bounds": item["bounds"], "kind": "quote" if is_quote else "low"})
+        if text_parts:
+            text_parts.append((text[cursor:], ""))
+        bounds = preview_annotations(json.loads(current["regions"]), spans, context)
     path = f"/note/{key.hex}/sources/{source_id.hex}"
     params = [f"page={wanted}"] if wanted else []
     if message and citation:
@@ -104,8 +101,7 @@ def source_view(request: Request, key: UUID, source_id: UUID, page: int | None =
     template = "note/source_content.html" if request.headers.get("HX-Request") == "true" else "note/source.html"
     return render(request, template, book=book, source=source, pages=pages, current=current, path=path, status_url=status_url,
                   methods=METHODS, classes=CLASSES, engines=ENGINE_NAMES, evidence=evidence, reference=reference, text_parts=text_parts,
-                  bounds=bounds, has_quote_bounds=any(item["kind"] == "quote" for item in bounds),
-                  has_low_bounds=any(item["kind"] == "low" for item in bounds),
+                  bounds=bounds, annotation_kinds={item["kind"] for item in bounds}, context=context,
                   options=options, mode=option["method"] if option else "auto", states=STATES, position=position,
                   can_contribute=can_contribute)
 

@@ -13,11 +13,11 @@ function drawReaderAnnotations() {
       context.lineWidth = Math.max(2, canvas.width / 550);
       for (const region of regions) {
         const [x0, y0, x1, y1] = region.bounds;
-        if (region.kind === 'quote') {
+        if (region.kind === 'quote' || region.kind === 'quote-coarse') {
           context.fillStyle = 'rgba(255, 196, 0, 0.34)';
           context.fillRect(x0, y0, x1 - x0, y1 - y0);
         } else {
-          context.strokeStyle = 'rgba(177, 37, 32, 0.75)';
+          context.strokeStyle = region.kind === 'context' ? '#9a6b00' : 'rgba(177, 37, 32, 0.75)';
           context.strokeRect(x0, y0, x1 - x0, y1 - y0);
         }
       }

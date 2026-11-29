@@ -28,17 +28,19 @@
         {% if bounds %}<canvas aria-hidden="true"></canvas>{% endif %}
       </div>
       {% endif %}
-      {% if current.has_preview and has_quote_bounds %}<p class="muted detail">黄色は回答の根拠箇所です。</p>{% endif %}
-      {% if current.has_preview and has_low_bounds %}<p class="muted detail">赤枠はOCRの信頼度が低い箇所です。</p>{% endif %}
-      {% if current.has_preview and text_parts and not has_quote_bounds %}<p class="muted detail">該当箇所の座標が取得できないため、読み取った文字の中で強調しています。</p>{% endif %}
+      {% if 'quote' in annotation_kinds %}<p class="muted detail">黄色は回答の根拠箇所です。</p>{% endif %}
+      {% if 'quote-coarse' in annotation_kinds %}<p class="muted detail">画像では根拠を含む行や単語を示しています。細かい範囲は下の読み取った文字で確認できます。</p>{% endif %}
+      {% if 'low' in annotation_kinds %}<p class="muted detail">赤枠はOCRの信頼度が低い箇所です。</p>{% endif %}
+      {% if context %}<p class="muted detail">根拠を一文に絞り込めなかったため、回答時に参照した範囲を枠で示しています。</p>{% endif %}
+      {% if current.has_preview and text_parts and not context and 'quote' not in annotation_kinds and 'quote-coarse' not in annotation_kinds %}<p class="muted detail">該当箇所の座標が取得できないため、読み取った文字の中で強調しています。</p>{% endif %}
       <div class="reader-text">
         <h3>読み取った文字</h3>
-        {% if text_parts %}<div class="extracted">{% for part, marked in text_parts %}{% if marked %}<mark>{{ part }}</mark>{% else %}{{ part }}{% endif %}{% endfor %}</div>
+        {% if text_parts %}<div class="extracted">{% for part, kind in text_parts %}{% if kind == 'quote' %}<mark>{{ part }}</mark>{% elif kind == 'context' %}<span class="citation-context">{{ part }}</span>{% else %}{{ part }}{% endif %}{% endfor %}</div>
         {% elif current.text.strip() %}<div class="extracted">{{ current.text }}</div>
         {% else %}<p class="muted">この箇所で読み取れた文字はありません。</p>{% endif %}
       </div>
       {% if reference and not text_parts and reference.quote %}
-      <div class="reader-text"><h3>回答時の参照箇所</h3><p class="muted">現在の読み取り結果から根拠を絞り込めませんでした。</p><div class="extracted">{{ reference.quote }}</div></div>
+      <div class="reader-text"><h3>回答時の参照箇所</h3><p class="muted">現在の読み取り結果と位置を照合できなかったため、回答時の原文を表示しています。</p><div class="extracted citation-context">{{ reference.quote }}</div></div>
       {% endif %}
     </section>
     <aside class="panel reader-settings">
