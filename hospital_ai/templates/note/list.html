@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% block title %}院内資料AIノート | 院内AI基盤{% endblock %}
+{% block content %}
+<div class="intro"><div><h1>院内資料AIノート</h1><p class="muted">ノートブックに資料と質問をまとめます。</p></div></div>
+<div class="two-column">
+  <section class="panel">
+    <h2>自分のノートブック</h2>
+    {% if notebooks %}
+    <ul class="entries">
+      {% for book in notebooks %}<li><a href="/note/{{ book.id }}">{{ book.title }}</a><small class="muted">資料 {{ book.total }}件</small></li>{% endfor %}
+    </ul>
+    {% else %}<p class="muted">まだノートブックがありません。</p>{% endif %}
+  </section>
+  <section class="panel">
+    <h2>新しいノートブック</h2>
+    <form action="/note" method="post" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="title">ノートブック名</label>
+      <input id="title" name="title" maxlength="120" required>
+      <button class="primary">作成する</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

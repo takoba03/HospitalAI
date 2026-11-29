@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="panel login">
+  {% if development %}
+  <h1>開発用ログイン</h1>
+  <p class="muted">架空の資料を使って動作を確認してください。</p>
+  <form action="/auth/development" method="post" class="stack">
+    <label for="uid">開発用の利用者</label>
+    <select id="uid" name="uid">{% for person in users %}<option value="{{ person.uid }}">{{ person.name }}</option>{% endfor %}</select>
+    <button class="primary">ポータルを開く</button>
+  </form>
+  {% else %}
+  <h1>FileMakerから起動してください</h1>
+  <p class="muted">院内AI基盤への入口は、院内のFileMakerにあります。</p>
+  {% endif %}
+</section>
+{% endblock %}

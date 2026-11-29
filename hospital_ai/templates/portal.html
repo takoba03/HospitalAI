@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+{% block title %}ポータル | 院内AI基盤{% endblock %}
+{% block content %}
+<div class="intro">
+  <div><h1>ポータル</h1><p class="muted">利用する機能を選んでください。</p></div>
+  <a class="button" href="/jobs">処理待ちを確認 <span aria-hidden="true">→</span></a>
+</div>
+<div class="tiles">
+  {% for module in modules %}
+  <a class="tile panel" href="{{ module.prefix }}">
+    <span class="tile-icon" aria-hidden="true">{% if module.icon == 'book' %}▤{% elif module.icon == 'puzzle' %}◇{% else %}＋{% endif %}</span>
+    <div><h2>{{ module.name }}</h2><p class="muted">{{ module.description }}</p></div>
+    {% if counts.get(module.key, 0) %}<span class="status queued">処理中・待機中 {{ counts[module.key] }}件</span>{% endif %}
+    <span class="tile-link">開く <span aria-hidden="true">→</span></span>
+  </a>
+  {% else %}<p class="panel">利用できる機能がありません。管理担当者に連絡してください。</p>{% endfor %}
+</div>
+{% endblock %}

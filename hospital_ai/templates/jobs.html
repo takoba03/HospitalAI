@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% block title %}処理待ち | 院内AI基盤{% endblock %}
+{% block content %}
+<div class="intro"><div><h1>処理待ち</h1><p class="muted">自分の処理の状態を確認できます。</p></div><a class="button" href="/jobs">更新</a></div>
+<section class="panel">
+  {% if jobs %}
+  <ul class="entries">
+  {% for job in jobs %}
+    <li><div><strong>{{ registry[job.module].name }}</strong><br><small class="muted">{{ labels.get((job.module, job.kind), '処理') }}</small>{% if job.error %}<p class="issue">{{ job.error }}</p>{% endif %}</div><span class="status {{ job.status }}">{{ states[job.status] }}</span></li>
+  {% endfor %}
+  </ul>
+  {% else %}<p class="muted">表示する処理はありません。</p>{% endif %}
+</section>
+{% endblock %}

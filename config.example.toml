@@ -1,0 +1,24 @@
+# 第1段階の開発設定。架空資料を使い、127.0.0.1 で起動する。
+development = true
+data_dir = "data"
+modules = ["note", "sample"]
+
+[module_access.note]
+mode = "all"
+
+[ollama]
+port = 11435
+answer_model = "gpt-oss:20b"
+embedding_model = "bge-m3"
+context_length = 8192
+timeout_seconds = 180
+
+[hardware]
+primary_ocr = "auto"
+secondary_ocr = "auto"
+device = "auto"
+
+[note]
+upload_mb = 200
+source_limit = 50
+retrieval_count = 8
