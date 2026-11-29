@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}動作環境の確認 | 院内AI基盤{% endblock %}
 {% block content %}
-<div class="intro"><div><h1>動作環境の確認</h1><p class="muted">AIとOCRが使用する部品を確認できます。</p></div></div>
+<div class="intro"><div><h1>動作環境の確認</h1><p class="muted">AIとOCRの動作環境を確認し、回答用モデルを設定できます。</p></div></div>
 <div class="two-column">
   <section class="panel">
     <h2>OCR</h2>
@@ -23,11 +23,31 @@
       <dt>計算方式の設定</dt><dd>{{ settings.ollama_device }}</dd>
       <dt>起動ログの計算方式</dt><dd>{{ ollama.backend if ollama and ollama.backend else '確認できませんでした' }}</dd>
       <dt>モデルの読み込み</dt><dd>{% if ollama and ollama.loaded %}{{ 'GPUを使用中' if ollama.uses_gpu else 'CPUで実行中' }}{% else %}読み込み中のモデルなし{% endif %}</dd>
-      <dt>回答用</dt><dd>{{ settings.answer_model }}</dd>
+      <dt>現在の回答用</dt><dd>{{ answer_model }}</dd>
       <dt>埋め込み用</dt><dd>{{ settings.embedding_model }}</dd>
       <dt>インストール済み</dt><dd>{{ ollama.models | join('、') if ollama and ollama.models else '確認できませんでした' }}</dd>
     </dl>
   </section>
 </div>
+<section class="panel" id="answer-model-settings">
+  <h2>回答用モデルの設定</h2>
+  {% if saved %}<p role="status">回答用モデルを保存しました。</p>{% endif %}
+  <p class="muted">このアプリを動かしているPCのOllamaから選びます。保存後に生成を始める回答に適用されます。</p>
+  {% if ollama and ollama.answer_candidates %}
+  <form class="stack" action="/admin/environment/answer-model" method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="answer-model">回答用モデル</label>
+    <select id="answer-model" name="answer_model" required>
+      {% if answer_model not in ollama.answer_candidates %}<option value="" disabled selected>モデルを選択してください</option>{% endif %}
+      {% for model in ollama.answer_candidates %}<option value="{{ model }}"{% if model == answer_model %} selected{% endif %}>{{ model }}</option>{% endfor %}
+    </select>
+    <button class="primary">回答用モデルを保存</button>
+  </form>
+  {% elif ollama and ollama.local %}
+  <p>回答に使用できるローカルモデルが見つかりません。Ollamaにモデルを追加して画面を再読み込みしてください。</p>
+  {% else %}
+  <p>Ollamaの起動とクラウド機能の無効化を確認してから、画面を再読み込みしてください。</p>
+  {% endif %}
+</section>
 {% include 'environment_results.html' %}
 {% endblock %}

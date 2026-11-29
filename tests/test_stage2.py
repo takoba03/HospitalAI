@@ -298,6 +298,73 @@ def test_admin_diagnostics_runs_via_queue(tmp_path):
         assert "見本文字を検出" in fragment and "<html" not in fragment
 
 
+def test_admin_selects_installed_local_answer_model(tmp_path, monkeypatch):
+    settings = Settings(tmp_path, development=True)
+    primary, alternate = settings.answer_model, "sample-chat:4b"
+    embedding = settings.embedding_model
+    models = {
+        primary: {"capabilities": ["completion", "thinking"]},
+        alternate: {"capabilities": ["completion"]},
+        embedding: {"capabilities": ["embedding"]},
+        "remote-alias": {"capabilities": ["completion"], "remote_host": "https://example.invalid"},
+        "sample:cloud": {"capabilities": ["completion"]},
+    }
+    calls = []
+    cloud_disabled = True
+
+    def respond(self, path, body=None, *, timeout=None):
+        if path == "/api/status":
+            return {"cloud": {"disabled": cloud_disabled}}
+        if path == "/api/tags":
+            return {"models": [{"name": name} for name in models]}
+        if path == "/api/ps":
+            return {"models": []}
+        if path == "/api/show":
+            return models[body["model"]]
+        calls.append((path, body["model"]))
+        if path == "/api/embed":
+            return {"embeddings": [[1.0, 0.25] for _ in body["input"]]}
+        assert path == "/api/chat"
+        return {"message": {"content": "窓口は午前9時に開きます。[1]"}}
+
+    monkeypatch.setattr(Ollama, "_request", respond)
+    app = create_app(settings, start_worker=False, environment=environment(settings))
+    url = "/admin/environment"
+    target = url + "/answer-model"
+    with TestClient(app, base_url=ORIGIN) as client:
+        login(client)
+        page = client.get(url).text
+        assert f'<option value="{primary}" selected>' in page
+        assert f'<option value="{alternate}">' in page
+        for invalid in (embedding, "remote-alias", "sample:cloud", "uninstalled"):
+            assert f'<option value="{invalid}"' not in page
+            assert client.post(target, data={"answer_model": invalid, "csrf": csrf(client, url)}).status_code == 400
+        assert client.post(target, data={"answer_model": alternate}).status_code == 403
+        cloud_disabled = False
+        assert f'<option value="{alternate}">' not in client.get(url).text
+        assert client.post(target, data={"answer_model": alternate, "csrf": csrf(client, url)}).status_code == 400
+        cloud_disabled = True
+        assert client.post(target, data={"answer_model": alternate, "csrf": csrf(client, url)}, follow_redirects=False).status_code == 303
+        assert f'<option value="{alternate}" selected>' in client.get(url).text
+        path = book(client)
+        file_upload(client, path, "sample.txt", "窓口は午前9時に開きます。".encode())
+        assert app.state.services.queue.step()
+        assert client.post(path + "/questions", data={"question": "窓口は何時に開きますか？", "csrf": csrf(client, path)}).status_code == 200
+        assert app.state.services.queue.step()
+        assert ("/api/chat", alternate) in calls and ("/api/chat", primary) not in calls
+        assert {model for endpoint, model in calls if endpoint == "/api/embed"} == {embedding}
+        login(client, "check")
+        assert client.post(target, data={"answer_model": primary, "csrf": csrf(client, "/")}).status_code == 403
+
+    restarted = create_app(settings, start_worker=False, environment=environment(settings))
+    with TestClient(restarted, base_url=ORIGIN) as client:
+        login(client)
+        assert f'<option value="{alternate}" selected>' in client.get(url).text
+        with restarted.state.services.db.connect() as conn:
+            records = conn.execute("SELECT details FROM core_audit_logs WHERE action='answer_model_changed'").fetchall()
+        assert [json.loads(row["details"]) for row in records] == [{"previous": primary, "current": alternate}]
+
+
 def test_explicit_ollama_backend_requires_confirmation(tmp_path, monkeypatch):
     settings = Settings(tmp_path, ollama_device="rocm")
     settings.ollama_log_path.write_text('inference compute library=Vulkan\n', encoding="utf-8")

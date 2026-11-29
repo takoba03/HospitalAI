@@ -12,6 +12,7 @@ AUTH_REASONS = {
 ACTION_NAMES = {
     "login_success": "ログイン成功", "login_failed": "ログイン失敗", "logout": "ログアウト",
     "module_access_changed": "機能の利用許可を変更", "departments_imported": "部署マスタを登録・更新",
+    "answer_model_changed": "回答用モデルを変更",
     "notice_created": "お知らせ登録", "notice_closed": "お知らせ終了",
     "notebook_created": "ノートブック作成", "notebook_changed": "ノートブック設定変更",
     "notebook_viewed": "ノートブック閲覧", "notebook_deleted": "ノートブック削除",

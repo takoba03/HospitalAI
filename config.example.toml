@@ -32,6 +32,7 @@ operation_days = 30
 
 [ollama]
 port = 11435
+# 管理画面で回答用モデルを保存するまで使う既定値。
 answer_model = "gpt-oss:20b"
 embedding_model = "bge-m3"
 context_length = 8192

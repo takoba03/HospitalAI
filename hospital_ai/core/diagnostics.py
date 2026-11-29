@@ -6,14 +6,17 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
+from starlette.concurrency import run_in_threadpool
 from PIL import Image
 import pymupdf
 
+from .audit import record
+from .config import local_model_name
 from .fixtures import sample_image, sample_pdf
 from .hardware import ENGINE_NAMES
 from .imaging import normalized, text_and_regions
 from .jobs import JobError, JobHandler, STATES
-from .llm import ollama_backend
+from .llm import active_answer_model, installed_model_names, ollama_backend
 from .web import get_services, render, require_admin, verify_csrf
 
 
@@ -63,10 +66,12 @@ def inspect_ollama(services):
         disabled, installed, running = services.llm.inspect()
     except (JobError, AttributeError, TypeError, ValueError):
         return None
-    models = [item.get("name") for item in installed if isinstance(item, dict) and isinstance(item.get("name"), str)]
+    models = installed_model_names(installed)
+    candidates = services.llm.answer_candidates(installed) if disabled else []
     mode = ollama_backend(services.settings.ollama_log_path)
     uses_gpu = any(isinstance(item, dict) and type(item.get("size_vram")) is int and item["size_vram"] > 0 for item in running)
-    return {"local": disabled, "models": models, "backend": mode, "loaded": bool(running), "uses_gpu": uses_gpu}
+    return {"local": disabled, "models": models, "answer_candidates": candidates, "backend": mode,
+            "loaded": bool(running), "uses_gpu": uses_gpu}
 
 
 def _check_engine(engine, image):
@@ -110,7 +115,7 @@ def diagnostics_job(services):
 
 
 @router.get("")
-def diagnostics(request: Request, user=Depends(require_admin)):
+def diagnostics(request: Request, saved: bool = False, user=Depends(require_admin)):
     services = get_services(request)
     environment = services.environment
     with services.db.connect() as conn:
@@ -120,9 +125,36 @@ def diagnostics(request: Request, user=Depends(require_admin)):
     rows = [dict(row, outcomes=json.loads(row["result"] or "[]")) for row in history]
     if request.headers.get("HX-Request") == "true":
         return render(request, "environment_results.html", probes=PROBES, states=STATES, runs=rows)
+    with services.db.connect() as conn:
+        model = active_answer_model(conn, services.settings)
     return render(request, "environment.html", hardware=environment.hardware, settings=services.settings,
                   issues=dict(environment.issues), engines=ENGINE_NAMES, devices=DEVICE_NAMES, probes=PROBES, states=STATES,
-                  gpus=gpu_names(environment.hardware.system), ollama=inspect_ollama(services), runs=rows)
+                  gpus=gpu_names(environment.hardware.system), ollama=inspect_ollama(services), runs=rows,
+                  answer_model=model, saved=saved)
+
+
+@router.post("/answer-model")
+async def save_answer_model(request: Request, user=Depends(require_admin)):
+    services = get_services(request)
+    async with request.form(max_files=0, max_fields=2) as form:
+        verify_csrf(request, form)
+        model = form.get("answer_model")
+    if not local_model_name(model):
+        raise HTTPException(400, "回答用のローカルモデルを選んでください。")
+    try:
+        await run_in_threadpool(services.llm.validate_answer_model, model)
+    except JobError as exc:
+        raise HTTPException(400, str(exc)) from None
+    with services.db.connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        previous = active_answer_model(conn, services.settings)
+        if model != previous:
+            conn.execute("INSERT INTO core_ollama_settings(port,answer_model) VALUES(?,?) "
+                         "ON CONFLICT(port) DO UPDATE SET answer_model=excluded.answer_model",
+                         (services.settings.ollama_port, model))
+            record(conn, "core", "answer_model_changed", request=request, uid=user.uid,
+                   details={"previous": previous, "current": model})
+    return RedirectResponse("/admin/environment?saved=true#answer-model-settings", status_code=303)
 
 
 @router.post("")

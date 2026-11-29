@@ -6,6 +6,11 @@ import re
 import tomllib
 
 
+def local_model_name(value):
+    return (isinstance(value, str) and re.fullmatch(r"[\w./:-]+", value, re.ASCII) is not None
+            and not value.lower().endswith((":cloud", "-cloud")))
+
+
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path
@@ -55,7 +60,7 @@ class Settings:
         if any(type(value) is not int or not low <= value <= high for value, low, high in limits):
             raise ValueError("設定ファイルの数値と範囲を確認してください。")
         for model in (self.answer_model, self.embedding_model):
-            if not re.fullmatch(r"[\w./:-]+", model, re.ASCII) or model.endswith((":cloud", "-cloud")):
+            if not local_model_name(model):
                 raise ValueError("Ollama にはローカル用のモデル名を指定してください。")
         if self.ollama_device not in {"auto", "rocm", "vulkan", "metal", "cpu"}:
             raise ValueError("ollama_device に指定できる値を設定の見本で確認してください。")

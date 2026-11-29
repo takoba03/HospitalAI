@@ -33,7 +33,7 @@ def create_app(settings, *, llm=None, start_worker=True, environment=None):
     handlers = {}
     queue = Queue(db, handlers, lambda conn, key: key == "core" or policy_for(conn, settings, key)[0] != "disabled")
     services = SimpleNamespace(settings=settings, modules=modules, db=db, queue=queue,
-                               storage=storage, environment=environment, llm=llm or Ollama(settings), filemaker_keys=filemaker_keys)
+                               storage=storage, environment=environment, llm=llm or Ollama(settings, db), filemaker_keys=filemaker_keys)
     handlers["core", "diagnostics"] = diagnostics.diagnostics_job(services)
 
     def cleanup_expired():

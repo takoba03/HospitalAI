@@ -22,6 +22,9 @@ CREATE TABLE IF NOT EXISTS core_module_access (
     module TEXT PRIMARY KEY, mode TEXT NOT NULL CHECK(mode IN ('all','departments','disabled')),
     departments TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS core_ollama_settings (
+    port INTEGER PRIMARY KEY, answer_model TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS core_audit_logs (
     id INTEGER PRIMARY KEY, happened REAL NOT NULL, uid TEXT, module TEXT NOT NULL, action TEXT NOT NULL,
     target TEXT, details TEXT NOT NULL, ip TEXT, notebook TEXT
