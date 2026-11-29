@@ -1,0 +1,36 @@
+{% extends 'base.html' %}
+{% block title %}情報マスキング | 院内AI基盤{% endblock %}
+{% block content %}
+<div class="intro">
+  <div><h1>情報マスキング</h1><p class="muted">本人だけが開ける作業を作成し、資料中の個人情報の候補を置き換えます。</p></div>
+</div>
+<div class="two-column">
+  <section class="panel">
+    <h2>作業一覧</h2>
+    {% if works %}
+    <ul class="entries">
+      {% for work in works %}
+      <li>
+        <div>
+          <strong><a href="/mask/{{ work.id }}">{{ work.name }}</a></strong>
+          <p class="detail muted">{{ work.updated | jst }} 更新・{{ work.file_count }}ファイル・{{ work.page_count }}ページ</p>
+          <p class="detail {{ 'issue' if work.hours <= 24 else 'muted' }}">削除まで {% if work.hours < 1 %}1時間未満{% else %}約{{ work.hours | round(0, 'ceil') | int }}時間{% endif %}</p>
+        </div>
+        <span class="status {{ work.status or '' }}">{{ {'queued':'待機中','running':'処理中','done':'確認待ち','failed':'エラー'}.get(work.status, '資料待ち') }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="muted">作業はまだありません。</p>{% endif %}
+  </section>
+  <section class="panel">
+    <h2>新しい作業</h2>
+    <form class="stack" method="post" action="/mask">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="work-name">作業名（任意）</label>
+      <input id="work-name" name="name" maxlength="80" placeholder="省略すると日時が入ります">
+      <button class="primary">作業を始める</button>
+    </form>
+    <p class="notice">同時に持てる作業は{{ limit }}件です。</p>
+  </section>
+</div>
+{% endblock %}

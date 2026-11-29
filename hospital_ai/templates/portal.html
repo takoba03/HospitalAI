@@ -14,7 +14,7 @@
 <div class="tiles">
   {% for module in modules %}
   <a class="tile panel" href="{{ module.prefix }}">
-    <span class="tile-icon" aria-hidden="true">{% if module.icon == 'book' %}▤{% elif module.icon == 'puzzle' %}◇{% else %}＋{% endif %}</span>
+    <span class="tile-icon" aria-hidden="true">{% if module.icon == 'book' %}▤{% elif module.icon == 'puzzle' %}◇{% elif module.icon == 'mask' %}▣{% else %}＋{% endif %}</span>
     <div><h2>{{ module.name }}</h2><p class="muted">{{ module.description }}</p></div>
     {% if counts.get(module.key, 0) %}<span class="status queued">処理中・待機中 {{ counts[module.key] }}件</span>{% endif %}
     <span class="tile-link">開く <span aria-hidden="true">→</span></span>

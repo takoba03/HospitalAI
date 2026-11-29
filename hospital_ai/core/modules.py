@@ -21,6 +21,7 @@ class Module:
     initialize: Callable | None = None
     jobs: tuple = ()
     admin_router: APIRouter | None = None
+    maintain: Callable | None = None
 
 
 def discover(keys):

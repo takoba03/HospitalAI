@@ -1,0 +1,37 @@
+{% extends 'base.html' %}
+{% block title %}{{ work.name }} | 情報マスキング{% endblock %}
+{% block content %}
+<a class="breadcrumb" href="/mask">← 作業一覧</a>
+<div class="intro book-heading">
+  <div>
+    <h1>{{ work.name }}</h1>
+    <p class="{{ 'issue' if work.hours <= 24 else 'muted' }}">削除予定 {{ work.expires | jst }}{% if work.hours < 1 %}（あと1時間未満）{% elif work.hours <= 24 %}（あと24時間以内）{% endif %}</p>
+  </div>
+</div>
+<div class="work-area">
+  {% if not work.job_id %}
+  <section class="panel">
+    <h2>資料を選択</h2>
+    <form class="stack" method="post" action="/mask/{{ work.id }}/files" enctype="multipart/form-data">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="mask-files">文字を選択できるPDF・テキスト・Markdown・CSV</label>
+      <input id="mask-files" name="files" type="file" accept=".pdf,.txt,.md,.csv" multiple required>
+      <p class="detail muted">最大{{ settings.mask_file_limit }}ファイル・1ファイル{{ settings.mask_upload_mb }}MB・合計{{ settings.mask_page_limit }}ページ</p>
+      <button class="primary">登録して検出・置換する</button>
+    </form>
+  </section>
+  {% else %}
+  {% include 'mask/status.html' %}
+  {% endif %}
+  <section class="panel">
+    <details class="mask-delete">
+      <summary>作業を削除</summary>
+      <p class="detail">登録した資料、出力、置換リストが削除されます。</p>
+      <form method="post" action="/mask/{{ work.id }}/delete">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="danger">削除する</button>
+      </form>
+    </details>
+  </section>
+</div>
+{% endblock %}

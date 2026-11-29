@@ -1,10 +1,20 @@
 # 第3段階の開発設定。架空資料を使い、127.0.0.1 で起動する。
 development = true
 data_dir = "data"
-modules = ["note", "sample"]
+modules = ["note", "mask", "sample"]
 
 [module_access.note]
 mode = "all"
+
+[module_access.mask]
+mode = "all"
+
+[mask]
+mask_hours = 72
+mask_work_limit = 5
+mask_file_limit = 20
+mask_upload_mb = 100
+mask_page_limit = 300
 
 [filemaker]
 token_ttl = 60

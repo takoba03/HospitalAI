@@ -18,6 +18,8 @@ ACTION_NAMES = {
     "notebook_transferred": "ノートブック引き継ぎ", "source_added": "資料登録", "source_deleted": "資料削除",
     "source_viewed": "資料閲覧", "source_downloaded": "原本ダウンロード", "source_reread": "資料の読み直し",
     "question_asked": "質問", "grant_added": "個別閲覧許可の付与", "grant_removed": "個別閲覧許可の取消",
+    "mask_created": "マスキング作業の作成", "mask_deleted": "マスキング作業の削除",
+    "mask_exported": "マスキング出力の作成", "mask_downloaded": "マスキング出力のダウンロード",
 }
 
 

@@ -1,0 +1,64 @@
+<section class="panel" id="mask-status"{% if work.status in ('queued', 'running') %} hx-get="/mask/{{ work.id }}/status" hx-trigger="load delay:2s" hx-swap="outerHTML"{% endif %}>
+  {% if work.status == 'queued' %}
+  <h2>処理待ち</h2><p class="muted">ページを閉じても処理は続きます。</p>
+  {% elif work.status == 'running' %}
+  <h2>{{ work.phase or '読み取り中' }}</h2>
+  {% if work.total %}<progress value="{{ work.completed }}" max="{{ work.total }}"></progress><p>{{ work.completed }} / {{ work.total }}</p>{% endif %}
+  {% elif work.status == 'failed' %}
+  <h2>処理できませんでした</h2><p class="issue">{{ work.error }}</p>
+  {% elif work.results %}
+  <h2>出力の確認</h2>
+  <p>{{ work.file_count }}ファイル・{{ work.page_count }}ページ・置換リスト{{ work.results.replacements | length }}件</p>
+  {% if settings.development %}
+  <p class="notice">開発確認用です。架空の資料を使い、プレビューで置換結果を確認してください。</p>
+  {% else %}
+  <p class="notice">プレビューを確認できます。ダウンロードは二次検査が利用可能になってから行えます。</p>
+  {% endif %}
+  <ul class="entries">
+    {% for file in work.results.files %}
+    {% set number = loop.index %}
+    <li>
+      <div><strong>{{ file.download }}</strong>
+        {% if file.kind == 'pdf' %}
+        <div class="mask-pages">
+          {% for page in range(1, file.pages + 1) %}<a href="/mask/{{ work.id }}/preview/{{ number }}?page={{ page }}">ページ {{ page }}</a>{% endfor %}
+        </div>
+        {% else %}<p class="detail"><a href="/mask/{{ work.id }}/preview/{{ number }}">置換後のテキストを確認</a></p>{% endif %}
+      </div>
+      {% if settings.development %}
+      <form class="stack" method="post" action="/mask/{{ work.id }}/download/{{ number }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="small-check"><input type="checkbox" name="confirmed" value="yes" required> プレビューを確認した</label>
+        <button class="primary">ダウンロード</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% if settings.development %}
+  <details>
+    <summary>置換リストを確認</summary>
+    <p class="notice">置換リストには元の情報が含まれます。院外には送信しないでください。</p>
+    {% if work.results.replacements %}
+    <div class="table-scroll">
+      <table class="data-table"><thead><tr><th scope="col">元の語</th><th scope="col">代替テキスト</th></tr></thead>
+        <tbody>{% for item in work.results.replacements %}<tr><td>{{ item['元の語'] }}</td><td>{{ item['代替テキスト'] }}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    {% endif %}
+    <form class="stack" method="post" action="/mask/{{ work.id }}/download/replacements">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="small-check"><input type="checkbox" name="confirmed" value="yes" required> 元の情報が含まれることを確認した</label>
+      <button>置換リストをダウンロード</button>
+    </form>
+  </details>
+  <form class="mask-complete" method="post" action="/mask/{{ work.id }}/delete">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="reason" value="complete">
+    <p class="detail muted">必要なファイルをすべてダウンロードしてから作業を終了してください。</p>
+    {% if work.downloaded_over_hour %}<p class="issue">最初のダウンロードから1時間以上経過しています。</p>{% endif %}
+    <button class="danger">完了して削除</button>
+  </form>
+  {% endif %}
+  {% endif %}
+</section>

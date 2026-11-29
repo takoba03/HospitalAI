@@ -36,12 +36,20 @@ def create_app(settings, *, llm=None, start_worker=True, environment=None):
                                storage=storage, environment=environment, llm=llm or Ollama(settings), filemaker_keys=filemaker_keys)
     handlers["core", "diagnostics"] = diagnostics.diagnostics_job(services)
 
+    def cleanup_expired():
+        for module in modules.values():
+            if module.maintain:
+                count = module.maintain(services)
+                if count and queue.logger:
+                    queue.logger.info("expired module=%s count=%d", module.key, count)
+        storage.cleanup(db)
+
     async def maintenance():
         while True:
             await asyncio.sleep(60)
             try:
                 await asyncio.to_thread(audit.prune, db, settings.audit_days)
-                await asyncio.to_thread(storage.cleanup, db)
+                await asyncio.to_thread(cleanup_expired)
             except (OSError, sqlite3.Error, ValueError):
                 queue.logger.error("maintenance failed")
 
@@ -61,6 +69,7 @@ def create_app(settings, *, llm=None, start_worker=True, environment=None):
                     handler = factory(services)
                     handlers[module.key, handler.kind] = handler
             queue.logger = logger
+            cleanup_expired()
             cleanup = asyncio.create_task(maintenance())
             if start_worker:
                 queue.start()

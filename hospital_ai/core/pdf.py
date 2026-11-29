@@ -13,7 +13,7 @@ pymupdf.TOOLS.mupdf_display_errors(False)
 pymupdf.TOOLS.mupdf_display_warnings(False)
 
 
-def _native(page, factor):
+def native_text(page, factor):
     parts, regions, cursor = [], [], 0
     flags = pymupdf.TEXTFLAGS_RAWDICT & ~pymupdf.TEXT_PRESERVE_IMAGES
     for block in page.get_text("rawdict", flags=flags, sort=True)["blocks"]:
@@ -43,7 +43,7 @@ def _pdf_page(page, number, environment, mode):
     pix = page.get_pixmap(matrix=pymupdf.Matrix(factor, factor), colorspace=pymupdf.csRGB, annots=False)
     image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
     preview, scale = encode_preview(image)
-    text, regions = _native(page, factor)
+    text, regions = native_text(page, factor)
     native_exists = bool(normalized(text))
     if mode == "text" or (mode == "auto" and (not environment or not environment.hardware.primary)):
         method = "text" if native_exists else "unread"

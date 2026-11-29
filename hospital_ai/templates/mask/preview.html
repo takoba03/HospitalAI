@@ -1,0 +1,9 @@
+{% extends 'base.html' %}
+{% block title %}出力プレビュー | 情報マスキング{% endblock %}
+{% block content %}
+<a class="breadcrumb" href="/mask/{{ key }}">← 作業に戻る</a>
+<section class="panel">
+  <h2>置換後のテキスト</h2>
+  <div class="extracted">{{ text }}</div>
+</section>
+{% endblock %}

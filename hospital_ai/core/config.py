@@ -30,6 +30,11 @@ class Settings:
     upload_mb: int = 200
     source_limit: int = 50
     retrieval_count: int = 8
+    mask_hours: int = 72
+    mask_work_limit: int = 5
+    mask_file_limit: int = 20
+    mask_upload_mb: int = 100
+    mask_page_limit: int = 300
     filemaker_keys: dict = field(default_factory=dict, repr=False)
     token_ttl: int = 60
     clock_skew: int = 30
@@ -44,7 +49,9 @@ class Settings:
             raise ValueError("development には true または false を指定してください。")
         limits = ((self.ollama_port, 1, 65535), (self.context_length, 2048, 262144),
                   (self.timeout_seconds, 1, 900), (self.upload_mb, 1, 2000),
-                  (self.source_limit, 1, 200), (self.retrieval_count, 1, 30))
+                  (self.source_limit, 1, 200), (self.retrieval_count, 1, 30),
+                  (self.mask_hours, 1, 72), (self.mask_work_limit, 1, 25), (self.mask_file_limit, 1, 40),
+                  (self.mask_upload_mb, 1, 100), (self.mask_page_limit, 1, 300))
         if any(type(value) is not int or not low <= value <= high for value, low, high in limits):
             raise ValueError("設定ファイルの数値と範囲を確認してください。")
         for model in (self.answer_model, self.embedding_model):
@@ -98,6 +105,7 @@ def load_settings(path: Path) -> Settings:
         **hardware,
         **raw.get("reading", {}),
         **raw.get("note", {}),
+        **raw.get("mask", {}),
         filemaker_keys=keys,
         **auth,
         **raw.get("logging", {}),
