@@ -8,7 +8,7 @@ import pymupdf
 from ...core.jobs import JobError
 from ...core.pdf import native_text
 from ...core.web import ROOT
-from .detect import find_matches, substitute
+from .detect import discover_names, find_matches, substitute
 
 
 FORMATS = {"pdf": "application/pdf", "txt": "text/plain", "md": "text/markdown", "csv": "text/csv"}
@@ -52,14 +52,14 @@ def known_names(raw, kind, remaining):
     if remaining < 1:
         raise JobError("作業のページ数が上限を超えています。")
     if kind != "pdf":
-        return 1, {match.key for match in find_matches(decode_text(raw)) if match.category == "人名"}
+        return 1, discover_names(decode_text(raw))
     with open_pdf(raw) as doc:
         if len(doc) > remaining:
             raise JobError("作業のページ数が上限を超えています。")
         names = set()
         for page in doc:
             text, _ = check_native_page(page)
-            names.update(match.key for match in find_matches(text) if match.category == "人名")
+            names.update(discover_names(text))
         return len(doc), names
 
 

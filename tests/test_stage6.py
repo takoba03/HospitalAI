@@ -11,7 +11,8 @@ import pytest
 
 from hospital_ai.app import create_app
 from hospital_ai.core.config import Settings
-from hospital_ai.modules.mask.detect import find_matches
+from hospital_ai.core.web import ROOT
+from hospital_ai.modules.mask.detect import find_matches, normalized
 from hospital_ai.modules.mask.service import expire
 from test_stage1 import ORIGIN, ExampleLLM, csrf, login
 from test_stage2 import environment
@@ -60,6 +61,7 @@ def test_mask_process_owner_download_and_delete(application):
     assert client.get(path).status_code == 404
     assert client.get(path + "/status").status_code == 404
     assert client.get(path + "/preview/1").status_code == 404
+    assert client.post(path + "/retry", data={"csrf": csrf(client, "/mask")}).status_code == 404
     assert client.post(path + "/download/1", data={"csrf": csrf(client, "/mask"), "confirmed": "yes"}).status_code == 404
     management = client.get("/admin/mask/works")
     assert management.status_code == 200 and "保管中 1件" in management.text
@@ -141,3 +143,28 @@ def test_mask_download_requires_secondary_inspection_outside_development(applica
 def test_mask_rules_check_digit_and_unicode():
     text = "メール：ｓａｍｐｌｅ＠ｅｘａｍｐｌｅ．ｉｎｖａｌｉｄ\n電話：０３−００００−００００\nカード 4111 1111 1111 1111\n番号 4111 1111 1111 1112"
     assert [match.category for match in find_matches(text)] == ["メールアドレス", "電話番号", "カード番号"]
+
+
+def test_mask_finds_unlabelled_names_in_pdf_and_can_reprocess(application):
+    services, client = application
+    login(client)
+    path = new_work(client)
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=420, height=150)
+        page.insert_font(fontname="jp", fontfile=str(ROOT / "assets/fonts/NotoSansCJKjp-Regular.otf"))
+        page.insert_text((30, 60), "山田 太郎", fontname="jp", fontsize=16)
+        page.insert_text((30, 100), "佐藤 花子", fontname="jp", fontsize=16)
+        pdf = doc.tobytes()
+    files = [("names.pdf", pdf), ("table.txt", "山田太郎\n受付の案内".encode())]
+    assert send_files(client, path, files).status_code == 303
+    assert services.queue.step()
+    token = csrf(client, path)
+    assert client.post(path + "/retry", data={"csrf": token}, follow_redirects=False).status_code == 303
+    assert client.get(path + "/preview/1").status_code == 404
+    assert client.post(path + "/retry", data={"csrf": token}).status_code == 409
+    assert services.queue.step()
+    entries = client.post(path + "/download/replacements", data={"csrf": token, "confirmed": "yes"}).json()
+    assert {(normalized(entry["元の語"]), entry["代替テキスト"]) for entry in entries} == {
+        ("山田 太郎", "人名A"), ("山田太郎", "人名A"), ("佐藤 花子", "人名B"),
+    }
+    assert "人名A" in client.get(path + "/preview/2").text

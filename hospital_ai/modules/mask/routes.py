@@ -102,6 +102,25 @@ def status(request: Request, key: UUID):
     return render(request, "mask/status.html", work=work, settings=services.settings)
 
 
+@router.post("/{key}/retry")
+async def retry(request: Request, key: UUID):
+    services = get_services(request)
+    async with request.form(max_files=0, max_fields=1) as form:
+        verify_csrf(request, form)
+    try:
+        with services.db.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            work = owned_work(conn, request, key)
+            if work["status"] not in {"done", "failed"}:
+                raise HTTPException(409, "処理が完了してからやり直してください。")
+            job = services.queue.enqueue(conn, "mask", "process", work["owner"], key.hex, priority=20)
+            conn.execute("UPDATE mask_works SET job_id=?,updated=?,downloaded=NULL WHERE id=?", (job, time.time(), key.hex))
+    except JobError as exc:
+        raise HTTPException(409, str(exc)) from None
+    services.queue.wake.set()
+    return RedirectResponse(f"/mask/{key.hex}", status_code=303)
+
+
 def store_uploads(request, key, uploads):
     services = get_services(request)
     settings = services.settings

@@ -9,6 +9,7 @@
   {% elif work.results %}
   <h2>出力の確認</h2>
   <p>{{ work.file_count }}ファイル・{{ work.page_count }}ページ・置換リスト{{ work.results.replacements | length }}件</p>
+  {% if not work.results.replacements %}<p class="issue">置換候補は見つかりませんでした。プレビューで資料を確認してください。</p>{% endif %}
   {% if settings.development %}
   <p class="notice">開発確認用です。架空の資料を使い、プレビューで置換結果を確認してください。</p>
   {% else %}
@@ -60,5 +61,11 @@
     <button class="danger">完了して削除</button>
   </form>
   {% endif %}
+  {% endif %}
+  {% if work.status in ('done', 'failed') %}
+  <form class="mask-complete" method="post" action="/mask/{{ work.id }}/retry">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button>登録済みの資料を再検出する</button>
+  </form>
   {% endif %}
 </section>

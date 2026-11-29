@@ -1,7 +1,10 @@
 from collections import Counter
 from dataclasses import dataclass
+from functools import lru_cache
 import re
 import unicodedata
+
+from sudachipy import dictionary
 
 
 @dataclass(frozen=True)
@@ -42,6 +45,30 @@ def valid(category, value):
 
 def normalized(text):
     return unicodedata.normalize("NFKC", text).translate(str.maketrans("‐‑‒–—−", "------"))
+
+
+@lru_cache(maxsize=1)
+def name_dictionary():
+    return dictionary.Dictionary()
+
+
+def discover_names(text):
+    names = {match.key for match in find_matches(text) if match.category == "人名"}
+    prepared = normalized(text)
+    tokenizer = name_dictionary().create()
+    for line in prepared.splitlines():
+        if not re.search(r"[一-龯]", line):
+            continue
+        # Sudachiの入力長を抑え、分割位置の前後にある姓名も拾う。
+        for start in range(0, len(line), 4000):
+            part = line[max(0, start - 16):start + 4000]
+            words = [word for word in tokenizer.tokenize(part, "A") if not word.surface().isspace()]
+            for surname, given in zip(words, words[1:]):
+                if surname.part_of_speech()[2:4] != ("人名", "姓") or given.part_of_speech()[2:4] != ("人名", "名"):
+                    continue
+                if re.fullmatch(r"[ \t]{0,4}", part[surname.end():given.begin()]):
+                    names.add(surname.surface() + given.surface())
+    return names
 
 
 def find_matches(text, names=()):
