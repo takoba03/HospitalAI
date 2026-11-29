@@ -90,25 +90,34 @@
     </form>
     <div class="mask-toolbar">
       <label><input id="show-reading" type="checkbox"> 認識した文字の範囲</label>
-      <button type="button" id="draw-mask" aria-pressed="false">範囲を指定</button>
+      <button type="button" id="draw-mask" aria-pressed="false" aria-controls="rectangle-form">範囲を指定</button>
       <button type="button" id="pick-keyword" aria-pressed="false">文字を選んでキーワードに追加</button>
       {% if results.files[number-1].kind in ['pdf','docx'] %}
         {% if results.files[number-1].kind == 'pdf' %}<a href="/mask/{{ work.id }}/preview/{{ number }}?page={{ page }}">処理後の画像</a>
         {% else %}<a href="{{ endpoint }}/image?masked=true">処理後の画像</a>{% endif %}
       {% else %}<a href="/mask/{{ work.id }}/preview/{{ number }}?page={{ page }}">処理後の画像</a>{% endif %}
     </div>
+    <p class="detail muted" id="mask-hint" role="status">色付きの候補を選ぶと、適用と解除を切り替えます。</p>
+    <form id="rectangle-form" method="post" action="{{ endpoint }}" hidden>
+      {{ fields('manual') }}
+      {% for name in ('x0', 'y0', 'x1', 'y1') %}<input name="{{ name }}" type="hidden">{% endfor %}
+      <div class="mask-toolbar">
+        <fieldset>
+          <legend>指定範囲の方式</legend>
+          <div class="mask-rectangle-choices">
+            <label><input type="radio" name="method" value="black" checked> 墨消し（黒）</label>
+            <label><input type="radio" name="method" value="white"> 白塗り</label>
+            <label><input type="radio" name="method" value="blur"> ぼかし</label>
+          </div>
+        </fieldset>
+        <button class="primary" id="rectangle-save" disabled>範囲を保存</button>
+      </div>
+      <p class="detail muted" id="rectangle-status" role="status">画像上をドラッグして、隠す範囲を囲んでください。</p>
+    </form>
     <div class="mask-image" id="mask-image">
       <img src="{{ endpoint }}/image" alt="{{ reading.label }}の原稿" draggable="false">
       <svg id="mask-overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"></svg>
     </div>
-    <p class="detail muted" id="mask-hint" role="status">色付きの候補を選ぶと、適用と解除を切り替えます。</p>
-    <form class="mask-toolbar" id="rectangle-form" method="post" action="{{ endpoint }}" hidden>
-      {{ fields('manual') }}
-      {% for name in ('x0', 'y0', 'x1', 'y1') %}<input name="{{ name }}" type="hidden">{% endfor %}
-      <label for="rectangle-method">指定範囲の方式</label>
-      <select name="method" id="rectangle-method"><option value="black">墨消し</option><option value="white">白塗り</option><option value="blur">ぼかし</option></select>
-      <button class="primary">範囲を保存</button>
-    </form>
     <script type="application/json" id="mask-page-data">{{ {'regions': reading.regions, 'candidates': candidates, 'threshold': threshold} | tojson }}</script>
     {% endif %}
     {% if reading.text %}

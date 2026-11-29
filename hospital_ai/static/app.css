@@ -178,6 +178,15 @@ button.danger { color: #8b2720; border-color: #e9c4c0; }
 .mask-low-confidence { fill: #ffd400; fill-opacity: .34; stroke: #a85a00; stroke-width: 2; stroke-dasharray: 3 2; }
 .mask-outline { fill: #117f9f; fill-opacity: .18; stroke: #07677d; stroke-width: 2; }
 #rectangle-form[hidden], .save-candidate[hidden] { display: none; }
+#rectangle-form { position: sticky; top: .5rem; z-index: 2; padding: .6rem .75rem; border: 1px solid var(--border); border-radius: .6rem; background: #fff; }
+#rectangle-form .mask-toolbar { margin: 0; align-items: end; }
+#rectangle-form fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+#rectangle-form legend { padding: 0; font-weight: 700; }
+#rectangle-form p { margin: .4rem 0 0; }
+#rectangle-save:disabled { opacity: .55; cursor: default; }
+.mask-rectangle-choices { display: flex; flex-wrap: wrap; gap: .2rem .85rem; }
+.mask-rectangle-choices label { display: inline-flex; align-items: center; gap: .28rem; }
+.mask-rectangle-choices input[type="radio"] { width: auto; margin: 0; }
 #mask-hint { min-height: 1.5em; margin-top: .55rem; }
 #recognized-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .mask-review-link { display: inline-block; margin-block: .45rem; font-weight: 700; }

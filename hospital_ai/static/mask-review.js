@@ -46,6 +46,8 @@ if (data) {
     const draw = document.getElementById("draw-mask");
     const pick = document.getElementById("pick-keyword");
     const rectangleForm = document.getElementById("rectangle-form");
+    const rectangleSave = document.getElementById("rectangle-save");
+    const rectangleStatus = document.getElementById("rectangle-status");
     const hint = document.getElementById("mask-hint");
     const categories = ["人名", "メールアドレス", "電話番号", "顔", "手動範囲", "任意キーワード"];
     const svgNS = "http://www.w3.org/2000/svg";
@@ -105,20 +107,26 @@ if (data) {
 
     const outline = rectangle(draft, [0, 0, 0, 0], "mask-outline");
     showReading.addEventListener("change", showRegions);
+
+    function waitForRectangle() {
+        rectangleSave.disabled = true;
+        rectangleStatus.textContent = "画像上をドラッグして、隠す範囲を囲んでください。";
+    }
+
     function selectMode(next) {
         mode = next;
         gesture = null;
         image.classList.toggle("mask-selecting", Boolean(next));
         draw.setAttribute("aria-pressed", next === "manual");
         pick.setAttribute("aria-pressed", next === "keyword");
-        rectangleForm.hidden = true;
+        rectangleForm.hidden = next !== "manual";
+        hint.hidden = next === "manual";
+        waitForRectangle();
         place(outline, [0, 0, 0, 0]);
         showRegions();
-        hint.textContent = {
-            manual: "画像上をドラッグして範囲を選び、マスキング方式を指定してください。",
-            keyword: "認識された文字の周りをドラッグして選んでください。",
-            "": "色付きの候補を選ぶと、適用と解除を切り替えます。"
-        }[next];
+        hint.textContent = next === "keyword"
+            ? "認識された文字の周りをドラッグして選んでください。"
+            : "色付きの候補を選ぶと、適用と解除を切り替えます。";
     }
 
     draw.addEventListener("click", () => selectMode(mode === "manual" ? "" : "manual"));
@@ -144,7 +152,7 @@ if (data) {
         event.preventDefault();
         overlay.setPointerCapture(event.pointerId);
         gesture = {id: event.pointerId, start: coordinate(event)};
-        rectangleForm.hidden = true;
+        if (mode === "manual") waitForRectangle();
         place(outline, bounds(event));
     });
 
@@ -168,7 +176,8 @@ if (data) {
         }
         if (mode === "manual") {
             ["x0", "y0", "x1", "y1"].forEach((key, index) => rectangleForm.elements[key].value = box[index]);
-            rectangleForm.hidden = false;
+            rectangleSave.disabled = false;
+            rectangleStatus.textContent = "範囲を選択しました。方式を選び「範囲を保存」を押してください。";
         } else if (mode === "keyword") {
             const text = document.getElementById("recognized-text")?.textContent ?? "";
             const chosen = page.regions.filter(({box: [x0, y0, x1, y1]}) =>
