@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% block title %}動作環境の確認 | 院内AI基盤{% endblock %}
+{% block content %}
+<div class="intro"><div><h1>動作環境の確認</h1><p class="muted">AIとOCRが使用する部品を確認できます。</p></div></div>
+<div class="two-column">
+  <section class="panel">
+    <h2>OCR</h2>
+    <dl class="facts">
+      <dt>OS</dt><dd>{{ 'macOS' if hardware.system == 'Darwin' else hardware.system }}</dd>
+      <dt>GPU</dt><dd>{{ gpus | join('、') if gpus else '確認できませんでした' }}</dd>
+      <dt>主OCR</dt><dd>{{ engines.get(hardware.primary, '利用できる部品なし') }}（{{ '自動選択' if settings.primary_ocr == 'auto' else '手動指定' }}）</dd>
+      <dt>副OCR</dt><dd>{{ engines.get(hardware.secondary, '利用できる部品なし') }}（{{ '自動選択' if settings.secondary_ocr == 'auto' else '手動指定' }}）</dd>
+      <dt>RapidOCRの計算装置</dt><dd>{{ devices.get(hardware.device, hardware.device) }}（{{ '自動選択' if settings.device == 'auto' else '手動指定' }}）</dd>
+    </dl>
+    {% if issues %}<details><summary>利用できない部品と理由</summary><dl class="facts">
+      {% for name, issue in issues.items() %}<dt>{{ engines.get(name, devices.get(name, name)) }}</dt><dd>{{ issue }}</dd>{% endfor %}
+    </dl></details>{% endif %}
+  </section>
+  <section class="panel">
+    <h2>Ollama</h2>
+    <dl class="facts">
+      <dt>接続</dt><dd>{{ 'クラウド無効' if ollama and ollama.local else 'クラウド無効を確認できません' }}</dd>
+      <dt>計算方式の設定</dt><dd>{{ settings.ollama_device }}</dd>
+      <dt>起動ログの計算方式</dt><dd>{{ ollama.backend if ollama and ollama.backend else '確認できませんでした' }}</dd>
+      <dt>モデルの読み込み</dt><dd>{% if ollama and ollama.loaded %}{{ 'GPUを使用中' if ollama.uses_gpu else 'CPUで実行中' }}{% else %}読み込み中のモデルなし{% endif %}</dd>
+      <dt>回答用</dt><dd>{{ settings.answer_model }}</dd>
+      <dt>埋め込み用</dt><dd>{{ settings.embedding_model }}</dd>
+      <dt>インストール済み</dt><dd>{{ ollama.models | join('、') if ollama and ollama.models else '確認できませんでした' }}</dd>
+    </dl>
+  </section>
+</div>
+{% include 'environment_results.html' %}
+{% endblock %}

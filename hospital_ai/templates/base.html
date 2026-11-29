@@ -7,6 +7,7 @@
   <title>{% block title %}院内AI基盤{% endblock %}</title>
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/htmx-2.0.8.min.js" defer></script>
+  {% block scripts %}{% endblock %}
 </head>
 <body>
   <header class="site-header">
@@ -17,6 +18,7 @@
         <a href="/">ポータル</a>
         {% for module in modules %}<a href="{{ module.prefix }}">{{ module.name }}</a>{% endfor %}
         <a href="/jobs">処理待ち</a>
+        {% if user.role == 'admin' and development %}<a href="/admin/environment">動作環境</a>{% endif %}
       </nav>
       <div class="account">
         <div><strong>{{ user.name }}</strong><small>{{ user.depts | join('、') }}</small></div>

@@ -1,0 +1,24 @@
+{% set active = runs | selectattr('status', 'in', ['queued', 'running']) | list %}
+<section class="panel diagnostics-results" id="diagnostic-results"{% if active %} hx-get="/admin/environment" hx-trigger="load delay:2s" hx-swap="outerHTML"{% endif %}>
+  <h2>見本資料によるテスト</h2>
+  <p class="muted">架空の日本語画像を使います。速度テストは同じ画像とPDFの3ページを各装置で処理します。</p>
+  <div class="diagnostics-actions">
+    <form method="post" action="/admin/environment">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="primary" name="task" value="check">動作テスト</button>
+      <button name="task" value="speed">速度テスト</button>
+    </form>
+    <form action="/admin/environment#diagnostic-results" method="get">
+      <button hx-get="/admin/environment" hx-target="#diagnostic-results" hx-swap="outerHTML">結果を更新</button>
+    </form>
+  </div>
+  {% for run in runs %}
+  <article class="exchange">
+    <h3>{{ probes[run.task] }} <span class="status {{ run.status }}">{{ states[run.status] }}</span></h3>
+    {% if run.error %}<p class="issue">{{ run.error }}</p>{% endif %}
+    {% if run.outcomes %}<ul class="entries">{% for item in run.outcomes %}
+      <li><strong>{{ item.label }}</strong><span>{% if item.error %}{{ item.error }}{% else %}{{ item.times | join(' / ') }} ms・{{ '見本文字を検出' if item.recognized else '見本文字を確認できませんでした' }}{% endif %}</span></li>
+    {% endfor %}</ul>{% elif run.status == 'done' %}<p class="muted">テストできる部品がありませんでした。上の利用可否を確認してください。</p>{% endif %}
+  </article>
+  {% endfor %}
+</section>

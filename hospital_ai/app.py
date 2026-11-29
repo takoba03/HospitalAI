@@ -9,31 +9,34 @@ from filelock import FileLock
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .core.db import Database
-from .core.hardware import select_hardware
+from .core import diagnostics
 from .core.jobs import Queue, STATES
 from .core.llm import Ollama
 from .core.modules import allowed, discover
 from .core.storage import Storage
+from .core.ocr.service import discover_environment
 from .core.web import (COOKIE, DEV_USERS, ROOT, current_user, login, render, require_module,
                        require_user, verify_csrf)
 
 
-def create_app(settings, *, llm=None, start_worker=True):
+def create_app(settings, *, llm=None, start_worker=True, environment=None):
     modules = discover(settings.modules)
     if settings.data_dir.resolve().is_relative_to(ROOT / "static"):
         raise ValueError("data_dir には画面の公開フォルダ以外を指定してください。")
     storage = Storage(settings.data_dir)
     db = Database(settings.data_dir / "hospital.sqlite3")
-    hardware = select_hardware(settings)
+    environment = environment or discover_environment(settings)
     handlers = {}
     queue = Queue(db, handlers)
     services = SimpleNamespace(settings=settings, modules=modules, db=db, queue=queue,
-                               storage=storage, hardware=hardware, llm=llm or Ollama(settings))
+                               storage=storage, environment=environment, llm=llm or Ollama(settings))
+    handlers["core", "diagnostics"] = diagnostics.diagnostics_job(services)
 
     @asynccontextmanager
     async def lifespan(app):
         with FileLock(settings.data_dir / "app.lock", timeout=0):
             db.initialize()
+            diagnostics.initialize(db)
             for module in modules.values():
                 if module.initialize:
                     module.initialize(services)
@@ -48,6 +51,7 @@ def create_app(settings, *, llm=None, start_worker=True):
             finally:
                 if start_worker:
                     queue.stop()
+                environment.close()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.services = services
@@ -55,6 +59,8 @@ def create_app(settings, *, llm=None, start_worker=True):
     app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
     for module in modules.values():
         app.include_router(module.router, prefix=module.prefix, dependencies=[Depends(require_module(module.key))])
+    if settings.development:
+        app.include_router(diagnostics.router)
 
     @app.middleware("http")
     async def protect(request, call_next):
@@ -124,9 +130,12 @@ def create_app(settings, *, llm=None, start_worker=True):
     @app.get("/jobs")
     def jobs(request: Request, user=Depends(require_user)):
         with db.connect() as conn:
-            rows = conn.execute("SELECT * FROM core_jobs WHERE uid=? ORDER BY created DESC LIMIT 100", (user.uid,)).fetchall()
-        visible = [row for row in rows if row["module"] in modules and allowed(settings, user, row["module"])]
+            rows = conn.execute("SELECT j.*,p.completed,p.total,p.phase FROM core_jobs j LEFT JOIN core_job_progress p ON p.job_id=j.id "
+                                "WHERE uid=? ORDER BY created DESC LIMIT 100", (user.uid,)).fetchall()
+            positions = queue.positions(conn)
+        visible = [row for row in rows if (row["module"] == "core" and user.role == "admin") or
+                   (row["module"] in modules and allowed(settings, user, row["module"]))]
         labels = {key: handler.label for key, handler in handlers.items()}
-        return render(request, "jobs.html", jobs=visible, registry=modules, labels=labels, states=STATES)
+        return render(request, "jobs.html", jobs=visible, registry=modules, labels=labels, states=STATES, positions=positions)
 
     return app

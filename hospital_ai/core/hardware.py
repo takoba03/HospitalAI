@@ -3,6 +3,9 @@ import platform
 from typing import Protocol
 
 
+ENGINE_NAMES = {"windows": "Windows標準OCR", "vision": "macOS Vision", "rapidocr": "RapidOCR", "tesseract": "Tesseract"}
+
+
 @dataclass(frozen=True)
 class Region:
     text: str
@@ -11,7 +14,7 @@ class Region:
 
 
 class OCR(Protocol):
-    def read(self, image: bytes) -> list[Region]: ...
+    def read(self, image) -> list[list[Region]]: ...
 
 
 class FaceDetector(Protocol):

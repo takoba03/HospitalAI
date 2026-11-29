@@ -8,8 +8,8 @@
     <h2>資料を登録</h2>
     <form action="/note/{{ book.id }}/sources" method="post" enctype="multipart/form-data" class="stack">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label for="file">文字入りPDF・TXT・Markdown・CSV</label>
-      <input id="file" type="file" name="file" accept=".pdf,.txt,.md,.csv" required>
+      <label for="file">PDF・画像・Office文書・テキスト</label>
+      <input id="file" type="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.heic,.docx,.xlsx,.pptx,.txt,.md,.csv" required>
       <button class="primary">ファイルを登録</button>
     </form>
     <details>

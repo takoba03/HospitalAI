@@ -6,7 +6,12 @@
   {% if jobs %}
   <ul class="entries">
   {% for job in jobs %}
-    <li><div><strong>{{ registry[job.module].name }}</strong><br><small class="muted">{{ labels.get((job.module, job.kind), '処理') }}</small>{% if job.error %}<p class="issue">{{ job.error }}</p>{% endif %}</div><span class="status {{ job.status }}">{{ states[job.status] }}</span></li>
+    <li>
+      <div><strong>{{ registry[job.module].name if job.module in registry else '院内AI基盤' }}</strong><br><small class="muted">{{ labels.get((job.module, job.kind), '処理') }}</small>
+      {% if job.status == 'queued' and job.id in positions %}<p class="muted detail">順番待ち あと{{ positions[job.id] }}件</p>{% endif %}
+      {% if job.status == 'running' and job.total %}<p class="muted detail">{{ job.phase }} {{ job.completed }} / {{ job.total }}</p>{% endif %}
+      {% if job.error %}<p class="issue">{{ job.error }}</p>{% endif %}</div><span class="status {{ job.status }}">{{ states[job.status] }}</span>
+    </li>
   {% endfor %}
   </ul>
   {% else %}<p class="muted">表示する処理はありません。</p>{% endif %}

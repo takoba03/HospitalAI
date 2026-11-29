@@ -20,6 +20,10 @@ CREATE TABLE IF NOT EXISTS core_jobs (
 );
 CREATE INDEX IF NOT EXISTS core_job_order ON core_jobs(status, priority, created);
 CREATE INDEX IF NOT EXISTS core_job_owner ON core_jobs(uid, created);
+CREATE TABLE IF NOT EXISTS core_job_progress (
+    job_id TEXT PRIMARY KEY REFERENCES core_jobs(id) ON DELETE CASCADE,
+    completed INTEGER NOT NULL, total INTEGER NOT NULL, phase TEXT NOT NULL
+);
 """
 
 

@@ -1,4 +1,4 @@
-# 第1段階の開発設定。架空資料を使い、127.0.0.1 で起動する。
+# 第2段階の開発設定。架空資料を使い、127.0.0.1 で起動する。
 development = true
 data_dir = "data"
 modules = ["note", "sample"]
@@ -17,6 +17,17 @@ timeout_seconds = 180
 primary_ocr = "auto"
 secondary_ocr = "auto"
 device = "auto"
+# auto / rocm / vulkan / metal / cpu。python -m hospital_ai.ollama_server で適用する。
+ollama_device = "auto"
+# 省略時はデータフォルダ内のログとOCRモデルを使う。
+ollama_log = ""
+ocr_model_dir = ""
+
+[reading]
+ocr_dpi = 300
+pdf_agreement = 0.62
+image_document_area = 0.13
+image_min_confidence = 0.35
 
 [note]
 upload_mb = 200

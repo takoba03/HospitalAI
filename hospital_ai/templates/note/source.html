@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% block title %}{{ source.title }} | 院内資料AIノート{% endblock %}
+{% block scripts %}<script src="/static/source.js" defer></script>{% endblock %}
+{% block content %}
+<a class="breadcrumb" href="/note/{{ book.id }}#chat">← {{ book.title }}に戻る</a>
+<div class="intro book-heading">
+  <div><h1>{{ source.title }}</h1><p class="muted">資料の閲覧</p></div>
+  <a class="button" href="{{ path }}/original">原本をダウンロード</a>
+</div>
+{% include 'note/source_content.html' %}
+{% endblock %}

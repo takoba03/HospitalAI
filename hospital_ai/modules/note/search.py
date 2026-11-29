@@ -74,7 +74,7 @@ def chunks_for(pages, kind):
                     end = start + 500 + boundaries[-1].end()
             excerpt = text[start:end]
             if excerpt.strip():
-                yield f"{label} {page.number}", start, end, excerpt
+                yield page.number, page.label or f"{label} {page.number}", start, end, excerpt
             if end == len(text):
                 break
             start = end - 80

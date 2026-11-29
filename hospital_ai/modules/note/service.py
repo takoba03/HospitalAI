@@ -1,10 +1,15 @@
 import json
+from dataclasses import asdict
+from itertools import islice
 from pathlib import Path
 import re
+import time
+from uuid import uuid4
 
 import sqlite_vec
 
 from ...core.documents import read_document
+from ...core.document_types import Page, TextRegion
 from ...core.jobs import JobError, JobHandler
 from ...core.storage import StorageClass
 from .search import Search, chunks_for
@@ -21,42 +26,91 @@ def initialize(services):
         conn.executescript((HERE / "schema.sql").read_text(encoding="utf-8"))
         with services.note_search.vectors(conn):
             conn.execute("SELECT vec_version()")
+        conn.execute("BEGIN IMMEDIATE")
+        if not any(row["name"] == "page_number" for row in conn.execute("PRAGMA table_info(note_chunks)")):
+            conn.execute("ALTER TABLE note_chunks ADD COLUMN page_number INTEGER")
+        if not conn.execute("SELECT 1 FROM note_migrations WHERE version=2").fetchone():
+            migrate_sources(conn)
+            conn.execute("INSERT INTO note_migrations VALUES(2)")
+
+
+def migrate_sources(conn):
+    """第1段階の出典を保持し、表示用ページを既存ファイルから作り直す。"""
+    for row in conn.execute("SELECT id,citations FROM note_messages WHERE citations IS NOT NULL").fetchall():
+        references = json.loads(row["citations"])
+        for reference in references:
+            page = re.fullmatch(r"(?:ページ|段落) ([0-9]+)", reference["location"])
+            if page:
+                reference["page"] = int(page[1])
+            original = conn.execute("SELECT text FROM note_chunks WHERE source_id=? AND location=? AND offset_start=? LIMIT 1",
+                                    (reference["source_id"], reference["location"], reference["start"])).fetchone()
+            if original:
+                reference["quote"] = original["text"][:reference["end"] - reference["start"]]
+        conn.execute("UPDATE note_messages SET citations=? WHERE id=?", (json.dumps(references, ensure_ascii=False), row["id"]))
+    sources = conn.execute("""
+        SELECT s.id,n.owner FROM note_sources s JOIN note_notebooks n ON n.id=s.notebook_id
+        JOIN core_jobs j ON j.id=s.job_id WHERE j.status='done'
+    """).fetchall()
+    for source in sources:
+        job_id = uuid4().hex
+        conn.execute("INSERT INTO core_jobs(id,module,kind,uid,target,priority,created) VALUES(?,?,?,?,?,?,?)",
+                     (job_id, "note", "ingest", source["owner"], source["id"], 25, time.time()))
+        conn.execute("UPDATE note_sources SET job_id=? WHERE id=?", (job_id, source["id"]))
 
 
 def can_view(user, notebook):
-    # 第1段階は本人用。部署共有・個別閲覧許可もこの関数に集約する。
+    # 第2段階も本人用。部署共有・個別閲覧許可もこの関数に集約する。
     return notebook is not None and notebook["owner"] == user.uid
 
 
 def ingest_handler(services):
+    def cached_page(row):
+        return Page(row["number"], row["text"], row["method"], row["label"],
+                    tuple(TextRegion(**item) for item in json.loads(row["regions"])),
+                    json.loads(row["evidence"]), row["preview"])
+
     def ingest(job):
         with services.db.connect() as conn:
             source = conn.execute("SELECT s.* FROM note_sources s JOIN note_notebooks n ON n.id=s.notebook_id "
                                   "WHERE s.id=? AND n.owner=?", (job["target"], job["uid"])).fetchone()
         if source is None:
             raise JobError("資料を開けません。ノートブックから登録し直してください。")
+        with services.db.connect() as conn:
+            changed = conn.execute("SELECT page_number FROM note_read_tasks WHERE job_id=?", (job["id"],)).fetchone()
+            overrides = {row["number"]: row["method"] for row in conn.execute(
+                "SELECT number,method FROM note_read_overrides WHERE source_id=?", (source["id"],))}
+            cached = {} if changed is None else {row["number"]: cached_page(row) for row in conn.execute(
+                "SELECT * FROM note_pages WHERE source_id=? AND number<>?", (source["id"], changed["page_number"]))}
         file = services.storage.path(StorageClass.LONG_TERM, source["storage_id"])
-        pages = read_document(file, source["kind"])
+        queue = services.queue
+        pages = read_document(file, source["kind"], environment=services.environment, overrides=overrides, cached=cached,
+                              progress=lambda done, total: queue.progress(job["id"], done, total, "読み取り"))
         search = services.note_search
-        chunks = list(chunks_for(pages, source["kind"]))
+        chunks = list(islice(chunks_for(pages, source["kind"]), 6001))
         if len(chunks) > 6000:
             raise JobError("資料の文章量が多すぎます。資料を分割して登録してください。")
         indexed = []
         for start in range(0, len(chunks), 24):
+            queue.progress(job["id"], start, len(chunks), "検索データの作成")
             batch = chunks[start:start + 24]
-            vectors = services.llm.embed([chunk[3] for chunk in batch])
+            vectors = services.llm.embed([chunk[4] for chunk in batch])
             for chunk, vector in zip(batch, vectors, strict=True):
-                indexed.append((*chunk, sqlite_vec.serialize_float32(vector), " ".join(search.tokens(chunk[3]))))
+                indexed.append((*chunk, sqlite_vec.serialize_float32(vector), " ".join(search.tokens(chunk[4]))))
         with services.db.connect() as conn:
             # 再実行でも既存の全文索引を二重に作らない。
             conn.execute("DELETE FROM note_fts WHERE rowid IN (SELECT id FROM note_chunks WHERE source_id=?)", (source["id"],))
             conn.execute("DELETE FROM note_chunks WHERE source_id=?", (source["id"],))
-            for location, left, right, excerpt, vector, tokens in indexed:
-                cursor = conn.execute("INSERT INTO note_chunks(source_id,location,offset_start,offset_end,text,vector) "
-                                      "VALUES(?,?,?,?,?,?)", (source["id"], location, left, right, excerpt, vector))
+            for number, location, left, right, excerpt, vector, tokens in indexed:
+                cursor = conn.execute("INSERT INTO note_chunks(source_id,location,offset_start,offset_end,text,vector,page_number) "
+                                      "VALUES(?,?,?,?,?,?,?)", (source["id"], location, left, right, excerpt, vector, number))
                 conn.execute("INSERT INTO note_fts(rowid,tokens) VALUES(?,?)", (cursor.lastrowid, tokens))
+            conn.execute("DELETE FROM note_pages WHERE source_id=?", (source["id"],))
+            conn.executemany("INSERT INTO note_pages VALUES(?,?,?,?,?,?,?,?)", (
+                (source["id"], page.number, page.label, page.text, page.method,
+                 json.dumps([asdict(item) for item in page.regions], ensure_ascii=False),
+                 json.dumps(page.evidence, ensure_ascii=False), page.preview) for page in pages))
             conn.execute("UPDATE note_sources SET page_count=?,unread_count=?,embedding_model=? WHERE id=?",
-                         (len(pages), sum(page.method == "unread" for page in pages), services.settings.embedding_model, source["id"]))
+                         (len(pages), sum(page.method in {"unread", "broken"} for page in pages), services.settings.embedding_model, source["id"]))
     return JobHandler("ingest", "資料の取り込み", ingest)
 
 
@@ -86,7 +140,7 @@ def answer_handler(services):
             passages.append({"番号": number, "本文": excerpt})
             metadata[number] = {"number": number, "source": row["title"], "source_id": row["source_id"],
                                 "location": row["location"], "start": row["offset_start"],
-                                "end": row["offset_start"] + len(excerpt)}
+                                "end": row["offset_start"] + len(excerpt), "page": row["page_number"], "quote": excerpt}
 
         response = services.llm.answer(instructions, question, passages) if passages else NO_ANSWER
         used = set()

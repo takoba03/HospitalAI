@@ -1,5 +1,6 @@
 import json
 import math
+import re
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
@@ -11,17 +12,34 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def ollama_backend(path):
+    try:
+        with path.open("rb") as file:
+            size = file.seek(0, 2)
+            file.seek(max(0, size - 256 * 1024))
+            recent = file.read().decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    matches = re.findall(r'\blibrary\s*=\s*"?(ROCm|Vulkan|Metal|CPU|CUDA)\b', recent, flags=re.I)
+    if matches:
+        names = {"rocm": "ROCm", "vulkan": "Vulkan", "metal": "Metal", "cpu": "CPU", "cuda": "CUDA"}
+        return names[matches[-1].lower()]
+    if re.search(r"^.*ggml_metal_init:.*(?:GPU|device)", recent, re.M):
+        return "Metal"
+    return None
+
+
 class Ollama:
     def __init__(self, settings):
         self.settings = settings
         self.base = f"http://127.0.0.1:{settings.ollama_port}"
         self.transport = build_opener(ProxyHandler({}), NoRedirect())
 
-    def _request(self, path, body=None):
+    def _request(self, path, body=None, *, timeout=None):
         packet = Request(self.base + path, data=None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8"),
                          headers={"Content-Type": "application/json"})
         try:
-            with self.transport.open(packet, timeout=self.settings.timeout_seconds) as response:
+            with self.transport.open(packet, timeout=timeout or self.settings.timeout_seconds) as response:
                 data = json.loads(response.read(16 * 1024 * 1024))
                 if not isinstance(data, dict):
                     raise ValueError("Ollama response")
@@ -33,6 +51,12 @@ class Ollama:
         except (URLError, TimeoutError, ValueError, UnicodeError):
             raise JobError("ローカルの Ollama に接続できません。起動状態を確認してください。") from None
 
+    def inspect(self):
+        status = self._request("/api/status", timeout=2)
+        tags = self._request("/api/tags", timeout=2)
+        running = self._request("/api/ps", timeout=2)
+        return status.get("cloud", {}).get("disabled") is True, tags.get("models", []), running.get("models", [])
+
     def _require_local(self):
         message = "クラウド機能の停止を確認できません。導入手順書に従ってローカルの Ollama を起動してください。"
         try:
@@ -41,6 +65,11 @@ class Ollama:
             raise JobError(message) from None
         if not isinstance(status, dict) or status.get("disabled") is not True:
             raise JobError(message)
+        requested = self.settings.ollama_device
+        if requested != "auto":
+            actual = ollama_backend(self.settings.ollama_log_path)
+            if actual is None or actual.lower() != requested:
+                raise JobError("指定したOllamaの計算方式を確認できません。動作環境と起動ログを確認してください。")
 
     def embed(self, texts):
         self._require_local()

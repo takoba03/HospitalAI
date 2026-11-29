@@ -45,6 +45,14 @@ class Queue:
             # 途中で終了した処理は、登録時の状態からやり直す。
             conn.execute("UPDATE core_jobs SET status='queued' WHERE status='running'")
 
+    def progress(self, job_id, completed, total, phase):
+        with self.db.connect() as conn:
+            conn.execute("INSERT OR REPLACE INTO core_job_progress VALUES(?,?,?,?)", (job_id, completed, total, phase))
+
+    def positions(self, conn):
+        rows = conn.execute("SELECT id,module,kind FROM core_jobs WHERE status='queued' ORDER BY priority, created, id")
+        return {job["id"]: rank for rank, job in enumerate(row for row in rows if (row["module"], row["kind"]) in self.handlers)}
+
     def start(self):
         self.recover()
         self.thread = Thread(target=self._loop, name="hospital-ai-worker")
@@ -77,6 +85,7 @@ class Queue:
                 if job is None:
                     return False
             conn.execute("UPDATE core_jobs SET status='running' WHERE id=?", (job["id"],))
+            conn.execute("DELETE FROM core_job_progress WHERE job_id=?", (job["id"],))
 
         status, error = "done", None
         try:

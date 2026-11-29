@@ -10,10 +10,13 @@
     <ul class="entries">
       {% for source in sources %}
       <li id="source-{{ source.id }}">
-        <div><strong>{{ source.title }}</strong>
+        <div><strong><a href="/note/{{ book.id }}/sources/{{ source.id }}">{{ source.title }}</a></strong>
+          {% if source.status == 'queued' and source.job_id in positions %}<p class="muted detail">順番待ち あと{{ positions[source.job_id] }}件</p>{% endif %}
+          {% if source.status == 'running' and source.total %}<p class="muted detail">{{ source.phase }} {{ source.completed }} / {{ source.total }}</p>{% endif %}
           {% if source.status == 'done' %}
-          <p class="muted detail">{{ source.page_count }}{{ 'ページ' if source.kind == 'pdf' else '段落' }}</p>
+          <p class="muted detail">{{ source.page_count }}{{ 'ページ' if source.kind in ['pdf','tif','tiff'] else '件' }}</p>
           {% if source.unread_count %}<p class="issue">文字を読み取れなかったページが {{ source.unread_count }}件あります。</p>{% endif %}
+          {% if not source.chunk_count and not source.unread_count %}<p class="muted detail">検索できる文字はありません。</p>{% endif %}
           {% if source.embedding_model != embedding_model %}<p class="issue">埋め込みモデルが変更されています。元のモデルを指定するか、別のノートブックに再登録してください。</p>{% endif %}
           {% endif %}
           {% if source.error %}<p class="issue">{{ source.error }}</p>{{ retry(source) }}{% endif %}
@@ -30,10 +33,10 @@
     <article class="exchange">
       <p class="question">{{ message.question }}</p>
       {% if message.status == 'done' %}
-      <p class="answer">{{ message.answer }}</p>
+      <p class="answer">{% for text, url in message.segments %}{% if url %}<a href="{{ url }}">{{ text }}</a>{% else %}{{ text }}{% endif %}{% endfor %}</p>
       {% if message.references %}
       <ul class="references" aria-label="回答の出典">
-        {% for reference in message.references %}<li><a href="#source-{{ reference.source_id }}">[{{ reference.number }}] {{ reference.source }}</a> <span>{{ reference.location }}</span></li>{% endfor %}
+        {% for reference in message.references %}<li><a href="{{ reference.url }}">[{{ reference.number }}] {{ reference.source }}</a> <span>{{ reference.location }}</span></li>{% endfor %}
       </ul>
       {% endif %}
       {% elif message.error %}<p class="issue">{{ message.error }}</p>{{ retry(message) }}

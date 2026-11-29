@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS note_sources (
 CREATE TABLE IF NOT EXISTS note_chunks (
     id INTEGER PRIMARY KEY, source_id TEXT NOT NULL REFERENCES note_sources(id),
     location TEXT NOT NULL, offset_start INTEGER NOT NULL, offset_end INTEGER NOT NULL,
-    text TEXT NOT NULL, vector BLOB NOT NULL
+    text TEXT NOT NULL, vector BLOB NOT NULL, page_number INTEGER
 );
 CREATE INDEX IF NOT EXISTS note_chunks_source ON note_chunks(source_id);
 CREATE VIRTUAL TABLE IF NOT EXISTS note_fts USING fts5(tokens);
@@ -21,3 +21,17 @@ CREATE TABLE IF NOT EXISTS note_messages (
     created REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS note_messages_owner ON note_messages(notebook_id, uid, created);
+CREATE TABLE IF NOT EXISTS note_pages (
+    source_id TEXT NOT NULL REFERENCES note_sources(id) ON DELETE CASCADE, number INTEGER NOT NULL,
+    label TEXT NOT NULL, text TEXT NOT NULL, method TEXT NOT NULL,
+    regions TEXT NOT NULL, evidence TEXT NOT NULL, preview BLOB,
+    PRIMARY KEY(source_id, number)
+);
+CREATE TABLE IF NOT EXISTS note_read_overrides (
+    source_id TEXT NOT NULL REFERENCES note_sources(id) ON DELETE CASCADE, number INTEGER NOT NULL,
+    method TEXT NOT NULL, PRIMARY KEY(source_id, number)
+);
+CREATE TABLE IF NOT EXISTS note_read_tasks (
+    job_id TEXT PRIMARY KEY REFERENCES core_jobs(id) ON DELETE CASCADE, page_number INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS note_migrations (version INTEGER PRIMARY KEY);

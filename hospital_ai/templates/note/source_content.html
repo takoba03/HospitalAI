@@ -1,0 +1,68 @@
+{% set active = source.status in ['queued', 'running'] %}
+<div class="work-area" id="source-reader"{% if active %} hx-get="{{ status_url }}" hx-trigger="load delay:2s" hx-swap="outerHTML"{% endif %}>
+  {% if active or source.error %}
+  <section class="panel reader-status" aria-live="polite">
+    {% if source.status == 'queued' %}<strong>待機中</strong>{% if position is not none %}　あと{{ position }}件{% endif %}
+    {% elif source.status == 'running' %}<strong>処理中</strong>{% if source.total %}　{{ source.phase }} {{ source.completed }} / {{ source.total }}{% endif %}{% endif %}
+    {% if source.error %}
+    <p class="issue">{{ source.error }}</p>
+    <form method="post" action="/note/{{ book.id }}/retry/{{ source.job_id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="quiet">再実行</button></form>
+    {% endif %}
+  </section>
+  {% endif %}
+  <div class="reader-grid" id="evidence">
+    <aside class="panel reader-menu" aria-label="資料内の移動">
+      <h2>位置を選ぶ</h2>
+      {% if pages %}<ul class="page-links">{% for part in pages %}
+        <li><a href="{{ path }}?page={{ part.number }}#evidence"{% if current and part.number == current.number %} aria-current="page"{% endif %}>{{ part.label }}</a></li>
+      {% endfor %}</ul>{% else %}<p class="muted">表示できるページはまだありません。</p>{% endif %}
+    </aside>
+    {% if current %}
+    <section class="panel reader-main">
+      <h2>{{ current.label }}</h2>
+      {% if current.has_preview %}
+      <div class="page-preview" data-regions='{{ bounds | tojson }}'>
+        <img src="{{ path }}/preview/{{ current.number }}" alt="{{ current.label }}のプレビュー">
+        {% if bounds %}<canvas aria-hidden="true"></canvas>{% endif %}
+      </div>
+      {% endif %}
+      {% if reference and current.has_preview and text_parts and bounds %}<p class="muted detail">黄色は回答の出典箇所、赤枠はOCRの信頼度が低い箇所です。</p>{% endif %}
+      {% if current.has_preview and not text_parts and bounds %}<p class="muted detail">赤枠はOCRの信頼度が低い箇所です。</p>{% endif %}
+      <div class="reader-text">
+        <h3>読み取った文字</h3>
+        {% if text_parts %}<div class="extracted">{{ text_parts[0] }}<mark>{{ text_parts[1] }}</mark>{{ text_parts[2] }}</div>
+        {% elif current.text.strip() %}<div class="extracted">{{ current.text }}</div>
+        {% else %}<p class="muted">この箇所で読み取れた文字はありません。</p>{% endif %}
+      </div>
+      {% if reference and not text_parts and reference.quote %}
+      <div class="reader-text"><h3>回答時の引用</h3><p class="muted">現在の読み取り結果で同じ文章を特定できませんでした。</p><div class="extracted"><mark>{{ reference.quote }}</mark></div></div>
+      {% endif %}
+    </section>
+    <aside class="panel reader-settings">
+      <h2>読み取り結果</h2>
+      <dl class="facts">
+        <dt>方式</dt><dd>{{ methods[current.method] }}</dd>
+        {% if evidence.classification %}<dt>画像の分類</dt><dd>{{ classes[evidence.classification] }}</dd>{% endif %}
+        {% if evidence.coverage is defined %}<dt>文字領域の割合</dt><dd>{{ '%.1f' | format(evidence.coverage * 100) }}%</dd>{% endif %}
+        {% if evidence.aligned %}<dt>文字行</dt><dd>左端が揃っている</dd>{% endif %}
+        {% if evidence.light_background %}<dt>背景</dt><dd>明るい領域が多い</dd>{% endif %}
+        {% if evidence.agreement is defined and evidence.agreement is not none %}<dt>文字層とOCRの一致率</dt><dd>{{ '%.0f' | format(evidence.agreement * 100) }}%</dd>{% endif %}
+        {% if evidence.image_regions is defined %}<dt>埋め込み画像の領域</dt><dd>{{ evidence.image_regions }}件</dd>{% endif %}
+        {% if evidence.engine %}<dt>OCR</dt><dd>{{ engines.get(evidence.engine, evidence.engine) }}</dd>{% if evidence.engine == 'windows' %}<dt>信頼度</dt><dd>Windows標準OCRは信頼度を返しません。</dd>{% endif %}{% endif %}
+      </dl>
+      {% if evidence.reason %}<p class="muted detail">{{ evidence.reason }}</p>{% endif %}
+      {% if options %}
+      <form method="post" action="{{ path }}/reread/{{ current.number }}" class="stack">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label for="read-mode">読み直す方式</label>
+        <select id="read-mode" name="mode"{% if active %} disabled{% endif %}>{% for value, title in options %}<option value="{{ value }}"{% if value == mode %} selected{% endif %}>{{ title }}</option>{% endfor %}</select>
+        <button{% if active %} disabled{% endif %}>このページを読み直す</button>
+      </form>
+      {% endif %}
+      <p class="notice">縦書きや表の多い資料、写真では読み取りに誤りが出る場合があります。原本を確認してください。</p>
+    </aside>
+    {% elif reference and reference.quote %}
+    <section class="panel"><h2>回答時の引用</h2><div class="extracted"><mark>{{ reference.quote }}</mark></div></section>
+    {% endif %}
+  </div>
+</div>

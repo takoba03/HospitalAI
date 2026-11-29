@@ -10,19 +10,15 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
 from ...core.jobs import JobError, STATES
+from ...core.documents import DOCUMENT_KINDS
 from ...core.storage import StorageClass
 from ...core.web import current_user, get_services, render, verify_csrf
-from .service import can_view
+from . import viewer
+from .access import open_notebook
+from .service import CITATION, can_view
 
 
 router = APIRouter()
-
-
-def open_notebook(conn, request, key):
-    row = conn.execute("SELECT * FROM note_notebooks WHERE id=?", (key.hex,)).fetchone()
-    if not can_view(current_user(request), row):
-        raise HTTPException(404, "ノートブックが見つかりません。一覧から開き直してください。")
-    return row
 
 
 def field(form, name, limit, message):
@@ -35,17 +31,38 @@ def field(form, name, limit, message):
 def section_data(conn, request, key):
     notebook = open_notebook(conn, request, key)
     data = (key.hex,)
-    sources = conn.execute("SELECT s.*,j.status,j.error FROM note_sources s JOIN core_jobs j ON j.id=s.job_id "
+    sources = conn.execute("SELECT s.*,j.status,j.error,p.completed,p.total,p.phase, "
+                           "(SELECT COUNT(*) FROM note_chunks c WHERE c.source_id=s.id) AS chunk_count "
+                           "FROM note_sources s JOIN core_jobs j ON j.id=s.job_id LEFT JOIN core_job_progress p ON p.job_id=j.id "
                            "WHERE s.notebook_id=? ORDER BY s.created DESC", data).fetchall()
     messages = conn.execute("SELECT m.*,j.status,j.error FROM note_messages m JOIN core_jobs j ON j.id=m.job_id "
                             "WHERE m.notebook_id=? AND m.uid=? ORDER BY m.created DESC LIMIT 50",
                             (key.hex, current_user(request).uid)).fetchall()
-    messages = [dict(row, references=json.loads(row["citations"] or "[]")) for row in reversed(messages)]
+    messages = [answer_links(row, key.hex) for row in reversed(messages)]
     model = get_services(request).settings.embedding_model
-    ready = any(row["status"] == "done" and row["embedding_model"] == model for row in sources)
+    ready = any(row["status"] == "done" and row["embedding_model"] == model and row["chunk_count"] for row in sources)
     active = any(row["status"] in {"queued", "running"} for row in [*sources, *messages])
     return dict(book=notebook, sources=sources, messages=messages, ready=ready, active=active, states=STATES,
-                embedding_model=model)
+                embedding_model=model, positions=get_services(request).queue.positions(conn))
+
+
+def answer_links(row, notebook):
+    references = json.loads(row["citations"] or "[]")
+    by_number = {}
+    for reference in references:
+        number = reference["number"]
+        url = f"/note/{notebook}/sources/{reference['source_id']}?message={row['id']}&citation={number}"
+        if reference.get("page"):
+            url += f"&page={reference['page']}"
+        reference["url"] = url + "#evidence"
+        by_number[number] = reference["url"]
+    answer = row["answer"] or ""
+    segments, start = [], 0
+    for match in CITATION.finditer(answer):
+        segments.extend(((answer[start:match.start()], None), (match[0], by_number.get(int(match[1])))))
+        start = match.end()
+    segments.append((answer[start:], None))
+    return dict(row, references=references, segments=segments)
 
 
 @router.get("")
@@ -130,8 +147,8 @@ async def add_source(request: Request, key: UUID):
         if isinstance(file, UploadFile) and file.filename:
             title = PurePosixPath(file.filename.replace("\\", "/")).name
             kind = PurePosixPath(title).suffix.lower().lstrip(".")
-            if kind not in {"pdf", "txt", "md", "csv"} or len(title) > 240:
-                raise HTTPException(400, "文字入りPDF、TXT、Markdown、CSVのいずれかを選んでください。")
+            if kind not in DOCUMENT_KINDS - {"paste"} or len(title) > 240:
+                raise HTTPException(400, "PDF、画像、Office文書、テキストのいずれかを選んでください。")
             blocks = iter(lambda: file.file.read(1024 * 1024), b"")
         else:
             title = field(form, "title", 120, "資料のタイトルを1〜120文字で入力してください。")
@@ -158,7 +175,8 @@ async def ask(request: Request, key: UUID):
         with services.db.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             if not conn.execute("SELECT 1 FROM note_sources s JOIN core_jobs j ON j.id=s.job_id "
-                                "WHERE s.notebook_id=? AND s.embedding_model=? AND j.status='done' LIMIT 1",
+                                "WHERE s.notebook_id=? AND s.embedding_model=? AND j.status='done' "
+                                "AND EXISTS (SELECT 1 FROM note_chunks c WHERE c.source_id=s.id) LIMIT 1",
                                 (key.hex, services.settings.embedding_model)).fetchone():
                 raise HTTPException(409, "取り込みが完了した資料を用意してから質問してください。")
             job = services.queue.enqueue(conn, "note", "answer", uid, message, priority=10)
@@ -194,3 +212,6 @@ async def retry(request: Request, key: UUID, job_id: UUID):
             raise HTTPException(404, "再実行できる処理が見つかりません。")
     services.queue.wake.set()
     return RedirectResponse(f"/note/{key.hex}", status_code=303)
+
+
+router.include_router(viewer.router)

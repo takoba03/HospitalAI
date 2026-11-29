@@ -20,10 +20,11 @@ class User:
     uid: str
     name: str
     depts: tuple[str, ...]
+    role: str = "user"
 
 
 DEV_USERS = {
-    "demo": User("demo", "開発用 職員A", ("事務部（見本）",)),
+    "demo": User("demo", "開発用 職員A", ("事務部（見本）",), "admin"),
     "check": User("check", "開発用 職員B", ("検証部（見本）",)),
 }
 
@@ -64,6 +65,13 @@ def require_module(key):
         if not allowed(get_services(request).settings, user, key):
             raise HTTPException(403, "この機能を使う権限がありません。管理担当者に連絡してください。")
     return check
+
+
+def require_admin(request: Request):
+    user = require_user(request)
+    if user.role != "admin":
+        raise HTTPException(403, "管理項目を使う権限がありません。")
+    return user
 
 
 def verify_csrf(request, form):
