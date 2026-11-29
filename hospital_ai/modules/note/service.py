@@ -15,6 +15,7 @@ from ...core.modules import allowed
 from ...core.storage import StorageClass
 from ...core.web import stored_user
 from .access import can_access
+from .evidence import highlights, parse_answer
 from .search import Search, chunks_for
 
 
@@ -142,7 +143,7 @@ def answer_handler(services):
         passages = []
         metadata = {}
         # 日本語を含む場合の余裕を持たせ、長い資料で文脈を押し出さない。
-        budget = max(240, (services.settings.context_length - 850) // 2 - len(question))
+        budget = max(240, (services.settings.context_length - 1300) // 2 - len(question))
         for number, row in enumerate(results, 1):
             excerpt = row["text"][:max(0, budget - 36)]
             if not excerpt.strip():
@@ -154,6 +155,7 @@ def answer_handler(services):
                                 "end": row["offset_start"] + len(excerpt), "page": row["page_number"], "quote": excerpt}
 
         response = services.llm.answer(instructions, question, passages) if passages else NO_ANSWER
+        response, suggestions = parse_answer(response)
         used = set()
 
         def validate(match):
@@ -167,6 +169,8 @@ def answer_handler(services):
         if not used or NO_ANSWER in response:
             cleaned, used = NO_ANSWER, set()
         citations = [metadata[number] for number in sorted(used)]
+        for reference in citations:
+            reference["highlights"] = highlights(reference, cleaned, suggestions.get(reference["number"], ()))
         with services.db.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             verify_job_access(conn, services, job["uid"], message["notebook_id"], "view")

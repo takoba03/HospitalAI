@@ -57,6 +57,8 @@ def test_existing_citations_and_source_access(tmp_path):
         assert url.startswith(source + "?") and "page=1" in url
         reader = client.get(url)
         assert reader.status_code == 200 and "<mark>" in reader.text and "午前9時" in reader.text
+        assert "<mark>窓口は午前9時に開きます</mark>" in reader.text
+        assert "架空の院内窓口案内" not in re.search(r"<mark>(.*?)</mark>", reader.text, re.DOTALL)[1]
         assert "page-preview" in reader.text and '"kind": "quote"' in reader.text
         assert client.get(source + "/preview/1").headers["content-type"] == "image/jpeg"
         assert "attachment" in client.get(source + "/original").headers["content-disposition"]
@@ -71,6 +73,7 @@ def test_existing_citations_and_source_access(tmp_path):
             for item in old:
                 item.pop("page")
                 item.pop("quote")
+                item.pop("highlights")
             conn.execute("UPDATE note_messages SET citations=? WHERE id=?", (json.dumps(old), row["id"]))
 
     resumed = create_app(settings, llm=ExampleLLM(), start_worker=False, environment=environment(settings))
@@ -84,6 +87,31 @@ def test_existing_citations_and_source_access(tmp_path):
         assert client.get(source + "/preview/1").status_code == 404
         assert client.get(source + "/original").status_code == 404
         assert client.get("/admin/environment").status_code == 403
+
+
+def test_model_quotes_have_to_match_original_and_limit_highlight(tmp_path):
+    class FocusedLLM(ExampleLLM):
+        def answer(self, instructions, question, passages):
+            return ('窓口は午前9時に開き、午後5時に閉まります。[1]\n'
+                    '根拠JSON:[{"番号":1,"引用":"午前9時"},{"番号":1,"引用":"午後5時"},'
+                    '{"番号":1,"引用":"午前11時"}]')
+
+    settings = Settings(tmp_path, development=True)
+    app = create_app(settings, llm=FocusedLLM(), start_worker=False, environment=environment(settings))
+    with TestClient(app, base_url=ORIGIN) as client:
+        login(client)
+        path = book(client)
+        file_upload(client, path, "sample.pdf", sample_pdf())
+        assert app.state.services.queue.step()
+        assert client.post(path + "/questions", data={"question": "開閉の時刻は？", "csrf": csrf(client, path)}).status_code == 200
+        assert app.state.services.queue.step()
+        answer = client.get(path).text
+        assert "根拠JSON" not in answer
+        url = unescape(re.search(r'href="([^\"]+)"[^>]*>\[1\] sample.pdf', answer)[1])
+        reader = client.get(url).text
+        assert re.findall(r"<mark>(.*?)</mark>", reader) == ["午前9時", "午後5時"]
+        annotations = json.loads(unescape(re.search(r"data-regions='([^']*)'", reader)[1]))
+        assert len([item for item in annotations if item["kind"] == "quote"]) == len("午前9時午後5時")
 
 
 def test_ocr_reread_updates_page_and_index(tmp_path):

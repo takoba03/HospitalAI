@@ -28,16 +28,17 @@
         {% if bounds %}<canvas aria-hidden="true"></canvas>{% endif %}
       </div>
       {% endif %}
-      {% if reference and current.has_preview and text_parts and bounds %}<p class="muted detail">黄色は回答の出典箇所、赤枠はOCRの信頼度が低い箇所です。</p>{% endif %}
-      {% if current.has_preview and not text_parts and bounds %}<p class="muted detail">赤枠はOCRの信頼度が低い箇所です。</p>{% endif %}
+      {% if current.has_preview and has_quote_bounds %}<p class="muted detail">黄色は回答の根拠箇所です。</p>{% endif %}
+      {% if current.has_preview and has_low_bounds %}<p class="muted detail">赤枠はOCRの信頼度が低い箇所です。</p>{% endif %}
+      {% if current.has_preview and text_parts and not has_quote_bounds %}<p class="muted detail">該当箇所の座標が取得できないため、読み取った文字の中で強調しています。</p>{% endif %}
       <div class="reader-text">
         <h3>読み取った文字</h3>
-        {% if text_parts %}<div class="extracted">{{ text_parts[0] }}<mark>{{ text_parts[1] }}</mark>{{ text_parts[2] }}</div>
+        {% if text_parts %}<div class="extracted">{% for part, marked in text_parts %}{% if marked %}<mark>{{ part }}</mark>{% else %}{{ part }}{% endif %}{% endfor %}</div>
         {% elif current.text.strip() %}<div class="extracted">{{ current.text }}</div>
         {% else %}<p class="muted">この箇所で読み取れた文字はありません。</p>{% endif %}
       </div>
       {% if reference and not text_parts and reference.quote %}
-      <div class="reader-text"><h3>回答時の引用</h3><p class="muted">現在の読み取り結果で同じ文章を特定できませんでした。</p><div class="extracted"><mark>{{ reference.quote }}</mark></div></div>
+      <div class="reader-text"><h3>回答時の参照箇所</h3><p class="muted">現在の読み取り結果から根拠を絞り込めませんでした。</p><div class="extracted">{{ reference.quote }}</div></div>
       {% endif %}
     </section>
     <aside class="panel reader-settings">
@@ -64,7 +65,7 @@
       <p class="notice">縦書きや表の多い資料、写真では読み取りに誤りが出る場合があります。原本を確認してください。</p>
     </aside>
     {% elif reference and reference.quote %}
-    <section class="panel"><h2>回答時の引用</h2><div class="extracted"><mark>{{ reference.quote }}</mark></div></section>
+    <section class="panel"><h2>回答時の引用</h2><div class="extracted">{{ reference.quote }}</div></section>
     {% endif %}
   </div>
 </div>

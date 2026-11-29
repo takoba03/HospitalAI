@@ -12,6 +12,7 @@ from ...core.jobs import JobError, STATES
 from ...core.storage import StorageClass
 from ...core.web import current_user, get_services, render, verify_csrf
 from .access import can_access, open_notebook
+from .evidence import highlights, locate_highlights
 
 
 router = APIRouter()
@@ -33,34 +34,16 @@ def open_source(conn, request, book_id, source_id, action="view"):
 def read_reference(conn, user, book_id, source_id, message_id, citation, page):
     if message_id is None and citation is None:
         return None
-    row = conn.execute("SELECT m.citations FROM note_messages m JOIN core_jobs j ON j.id=m.job_id "
+    row = conn.execute("SELECT m.citations,m.answer FROM note_messages m JOIN core_jobs j ON j.id=m.job_id "
                        "WHERE m.id=? AND m.uid=? AND m.notebook_id=? AND j.status='done'",
                        (message_id.hex if message_id else "", user.uid, book_id.hex)).fetchone()
     if row:
         for item in json.loads(row["citations"] or "[]"):
             if item["number"] == citation and item["source_id"] == source_id.hex and (page is None or item.get("page") in {None, page}):
+                if "highlights" not in item:
+                    item["highlights"] = highlights(item, row["answer"] or "")
                 return item
     raise HTTPException(404, "この出典は開けません。回答の出典リンクから開き直してください。")
-
-
-def locate_reference(text, reference):
-    if not reference or not reference.get("quote"):
-        return None
-    start, end, quote = reference["start"], reference["end"], reference["quote"]
-    if text[start:end] == quote:
-        return start, end
-    # 再読取後に引用が一意に一致する場合だけ、移動後の箇所を強調する。
-    found = text.find(quote)
-    if found >= 0 and text.find(quote, found + 1) == -1:
-        return found, found + len(quote)
-    # 文字層とOCRで空白や改行だけが変わった場合も元の座標に結び直す。
-    visible = [(index, char) for index, char in enumerate(text) if not char.isspace()]
-    compact = "".join(char for _, char in visible)
-    target = "".join(char for char in quote if not char.isspace())
-    found = compact.find(target)
-    if target and found >= 0 and compact.find(target, found + 1) == -1:
-        return visible[found][0], visible[found + len(target) - 1][0] + 1
-    return None
 
 
 @router.get("/{key}/sources/{source_id}")
@@ -87,16 +70,20 @@ def source_view(request: Request, key: UUID, source_id: UUID, page: int | None =
                    details={"page": selected})
     if wanted is not None and pages and current is None:
         raise HTTPException(404, "該当するページが見つかりません。資料の一覧から選び直してください。")
-    bounds, text_parts, evidence = [], None, {}
+    bounds, text_parts, evidence = [], [], {}
     if current:
         evidence = json.loads(current["evidence"])
         text = current["text"]
-        found = locate_reference(text, reference)
-        if found:
-            start, end = found
-            text_parts = (text[:start], text[start:end], text[end:])
+        spans = locate_highlights(text, reference)
+        cursor = 0
+        for start, end in spans:
+            text_parts.extend(((text[cursor:start], False), (text[start:end], True)))
+            cursor = end
+        if spans:
+            text_parts.append((text[cursor:], False))
         for item in json.loads(current["regions"]):
-            is_quote = found and item["start"] < found[1] and item["end"] > found[0]
+            # OCRで行全体の座標しかない場合、引用の外側まで画像を塗らない。
+            is_quote = any(start <= item["start"] and item["end"] <= end for start, end in spans)
             low = item["confidence"] is not None and item["confidence"] < 0.7
             if is_quote or low:
                 bounds.append({"bounds": item["bounds"], "kind": "quote" if is_quote else "low"})
@@ -117,7 +104,9 @@ def source_view(request: Request, key: UUID, source_id: UUID, page: int | None =
     template = "note/source_content.html" if request.headers.get("HX-Request") == "true" else "note/source.html"
     return render(request, template, book=book, source=source, pages=pages, current=current, path=path, status_url=status_url,
                   methods=METHODS, classes=CLASSES, engines=ENGINE_NAMES, evidence=evidence, reference=reference, text_parts=text_parts,
-                  bounds=bounds, options=options, mode=option["method"] if option else "auto", states=STATES, position=position,
+                  bounds=bounds, has_quote_bounds=any(item["kind"] == "quote" for item in bounds),
+                  has_low_bounds=any(item["kind"] == "low" for item in bounds),
+                  options=options, mode=option["method"] if option else "auto", states=STATES, position=position,
                   can_contribute=can_contribute)
 
 
