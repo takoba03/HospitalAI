@@ -162,6 +162,8 @@ def test_manual_masks_groups_and_resume(tmp_path):
         assert send_files(client, path, [("photo.jpg", jpg), ("same.txt", b"sample@example.invalid")]).status_code == 303
         assert services.queue.step()
         review = path + "/review/1/1"
+        assert "確認 0/2ページ済み" in client.get("/mask").text
+        assert ">確認待ち</span>" in client.get("/mask").text
         edit(client, review, {"action": "manual", "method": "black", "x0": ".65", "y0": ".3", "x1": ".95", "y1": ".8"})
         assert services.queue.step()
         candidate = next(row for row in reviewed(services, path, 1, 1) if row["category"] == "メールアドレス")
@@ -169,6 +171,14 @@ def test_manual_masks_groups_and_resume(tmp_path):
         assert services.queue.step()
         assert "sample@example.invalid" in client.get(path + "/preview/2").text
         edit(client, review, {"action": "check", "enabled": "yes"})
+        assert "確認 1/2ページ済み" in client.get("/mask").text
+        assert ">確認中</span>" in client.get("/mask").text
+        second = path + "/review/2/1"
+        edit(client, second, {"action": "check-file", "enabled": "yes"})
+        assert "確認 2/2ページ済み" in client.get("/mask").text
+        assert ">確認済み</span>" in client.get("/mask").text
+        edit(client, second, {"action": "check-file", "enabled": "no"})
+        assert "確認 1/2ページ済み" in client.get("/mask").text
         response = client.post("/auth/logout", data={"csrf": csrf(client, review)}, follow_redirects=False)
         assert response.status_code == 303
         login(client, "demo")

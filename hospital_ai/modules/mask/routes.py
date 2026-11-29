@@ -40,6 +40,10 @@ def owned_work(conn, request, key):
     return work
 
 
+def checked_page_count(state):
+    return sum(page.get("checked") is True for page in state["pages"].values()) if state else 0
+
+
 def work_view(services, work, conn):
     item = services.storage.expiring(work["id"])
     result = load_json(item, "results") if work["status"] == "done" else None
@@ -49,8 +53,7 @@ def work_view(services, work, conn):
     unchecked, keyword_timeouts = 0, 0
     if result and "groups" in result:
         state = work_state(item, work["job_id"], conn, work["owner"])
-        unchecked = sum(not state["pages"].get(page_key(index, page), {}).get("checked")
-                        for index, file in enumerate(result["files"], 1) for page in range(1, file["pages"] + 1))
+        unchecked = work["page_count"] - checked_page_count(state)
         keyword_timeouts = sum(bool(page.get("keyword_timeouts")) for file in result["files"] for page in file["review"])
     return dict(work, name=load_json(item, "name"), results=result, hours=hours, position=position, unchecked=unchecked,
                 keyword_timeouts=keyword_timeouts,
@@ -64,8 +67,12 @@ def index(request: Request):
         conn.execute("BEGIN IMMEDIATE")
         rows = conn.execute(WORKS + "WHERE w.owner=? AND w.expires>? ORDER BY w.updated DESC",
                             (current_user(request).uid, time.time())).fetchall()
-        works = [dict(row, name=load_json(services.storage.expiring(row["id"]), "name"),
-                      hours=max(0, (row["expires"] - time.time()) / 3600)) for row in rows]
+        works = []
+        for row in rows:
+            item = services.storage.expiring(row["id"])
+            state = read_optional(item, f"plan-{row['job_id']}") if row["status"] == "done" else None
+            works.append(dict(row, name=load_json(item, "name"), checked=checked_page_count(state),
+                              hours=max(0, (row["expires"] - time.time()) / 3600)))
     return render(request, "mask/index.html", works=works, limit=services.settings.mask_work_limit)
 
 

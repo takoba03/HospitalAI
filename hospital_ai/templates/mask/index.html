@@ -14,10 +14,15 @@
       <li>
         <div>
           <strong><a href="/mask/{{ work.id }}">{{ work.name }}</a></strong>
-          <p class="detail muted">{{ work.updated | jst }} 更新・{{ work.file_count }}ファイル・{{ work.page_count }}ページ</p>
+          <p class="detail muted">{{ work.updated | jst }} 更新・{{ work.file_count }}ファイル・{{ work.page_count }}ページ{% if work.status == 'done' and work.page_count %}・確認 {{ work.checked }}/{{ work.page_count }}ページ済み{% endif %}</p>
           <p class="detail {{ 'issue' if work.hours <= 24 else 'muted' }}">削除まで {% if work.hours < 1 %}1時間未満{% else %}約{{ work.hours | round(0, 'ceil') | int }}時間{% endif %}</p>
         </div>
-        <span class="status {{ work.status or '' }}">{{ {'queued':'待機中','running':'処理中','done':'確認待ち','failed':'エラー'}.get(work.status, '資料待ち') }}</span>
+        {% if work.status == 'done' %}
+        {% set review = 'done' if work.checked and work.checked == work.page_count else 'running' if work.checked else '' %}
+        <span class="status {{ review }}">{{ {'done': '確認済み', 'running': '確認中'}.get(review, '確認待ち') }}</span>
+        {% else %}
+        <span class="status {{ work.status or '' }}">{{ {'queued':'待機中','running':'処理中','failed':'エラー'}.get(work.status, '資料待ち') }}</span>
+        {% endif %}
       </li>
       {% endfor %}
     </ul>

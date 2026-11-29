@@ -7,7 +7,7 @@
     <thead><tr><th scope="col">状態</th><th scope="col">削除予定</th><th scope="col">ファイル数</th><th scope="col">容量</th></tr></thead>
     <tbody>
       {% for work in works %}
-      <tr><td>{{ {'queued':'待機中','running':'処理中','done':'確認待ち','failed':'エラー'}.get(work.status, '資料待ち') }}</td><td>{{ work.expires | jst }}</td><td>{{ work.file_count }}</td><td>{{ (work.size / 1024 / 1024) | round(2) }} MB</td></tr>
+      <tr><td>{{ {'queued':'待機中','running':'処理中','done':'処理済み','failed':'エラー'}.get(work.status, '資料待ち') }}</td><td>{{ work.expires | jst }}</td><td>{{ work.file_count }}</td><td>{{ (work.size / 1024 / 1024) | round(2) }} MB</td></tr>
       {% endfor %}
     </tbody>
   </table>
