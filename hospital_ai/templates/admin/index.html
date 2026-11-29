@@ -1,0 +1,15 @@
+{% extends 'admin/base.html' %}
+{% block admin_content %}
+<div class="two-column">
+  <section class="panel">
+    <h2>共通設定</h2>
+    <ul class="entries">{% for key, name in sections.items() %}<li><a href="/admin/{{ key }}">{{ name }}</a></li>{% endfor %}</ul>
+  </section>
+  {% if module_links %}
+  <section class="panel">
+    <h2>機能ごとの管理</h2>
+    <ul class="entries">{% for module, href, label in module_links %}<li><a href="{{ href }}">{{ label }}</a><span class="muted">{{ module }}</span></li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

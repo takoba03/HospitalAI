@@ -18,10 +18,10 @@
         <a href="/">ポータル</a>
         {% for module in modules %}<a href="{{ module.prefix }}">{{ module.name }}</a>{% endfor %}
         <a href="/jobs">処理待ち</a>
-        {% if user.role == 'admin' and development %}<a href="/admin/environment">動作環境</a>{% endif %}
+        {% if user.role == 'admin' %}<a href="/admin">管理</a><a href="/admin/environment">動作環境</a>{% endif %}
       </nav>
       <div class="account">
-        <div><strong>{{ user.name }}</strong><small>{{ user.depts | join('、') }}</small></div>
+        <div><strong>{{ user.name }}</strong><small>{% for code in user.depts %}{{ department_labels.get(code, code) }}{% if not loop.last %}、{% endif %}{% else %}所属部署なし{% endfor %}</small></div>
         <form method="post" action="/auth/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="quiet">ログアウト</button></form>
       </div>
       {% endif %}

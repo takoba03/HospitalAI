@@ -1,0 +1,9 @@
+{% extends 'admin/base.html' %}
+{% block admin_content %}
+<section class="panel table-scroll">
+  {% if rows %}<table class="data-table"><thead><tr><th>利用者ID</th><th>氏名</th><th>最終所属部署</th><th>権限</th><th>最終ログイン（日本時間）</th></tr></thead>
+  <tbody>{% for row in rows %}<tr><td>{{ row.uid }}</td><td>{{ row.name }}</td><td>{% for code in row.departments %}{{ department_labels.get(code, code) }}{% if not loop.last %}、{% endif %}{% else %}なし{% endfor %}</td>
+  <td>{{ '管理者' if row.role == 'admin' else '一般' }}</td><td>{{ row.last_login | jst }}</td></tr>{% endfor %}</tbody></table>
+  {% else %}<p class="muted">ログインした職員の情報がここに表示されます。</p>{% endif %}
+</section>
+{% endblock %}

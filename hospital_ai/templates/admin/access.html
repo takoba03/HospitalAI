@@ -1,0 +1,22 @@
+{% extends 'admin/base.html' %}
+{% block admin_content %}
+<div class="work-area">
+  {% for module, mode, selected in rows %}
+  <section class="panel">
+    <h2>{{ module.name }}</h2>
+    <form method="post" action="/admin/access/{{ module.key }}" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="mode-{{ module.key }}">利用できる職員</label>
+      <select id="mode-{{ module.key }}" name="mode">{% for value, label in modes.items() %}<option value="{{ value }}"{% if value == mode %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      <fieldset class="choice-group">
+        <legend>指定部署を選んだ場合の対象</legend>
+        {% for department in departments if department.active %}<label><input type="checkbox" name="department" value="{{ department.code }}"{% if department.code in selected %} checked{% endif %}> {{ department.name }}（{{ department.code }}）</label>
+        {% else %}<p class="muted">対象にする部署を部署マスタに登録してください。</p>{% endfor %}
+        {% for code in selected if code not in departments | selectattr('active') | map(attribute='code') | list %}<small class="muted">{{ code }} は部署マスタで無効、または未登録です。</small>{% endfor %}
+      </fieldset>
+      <button class="primary">利用許可を保存</button>
+    </form>
+  </section>
+  {% else %}<p class="panel muted">登録された機能がありません。</p>{% endfor %}
+</div>
+{% endblock %}

@@ -8,4 +8,14 @@
   <a class="button" href="{{ path }}/original">原本をダウンロード</a>
 </div>
 {% include 'note/source_content.html' %}
+{% if can_contribute %}
+<details class="panel admin-results"><summary>資料の削除</summary>
+  <p class="muted">原本と読み取り結果、この資料を引用した回答を削除します。</p>
+  <form method="post" action="{{ path }}/delete" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="small-check"><input type="checkbox" name="confirmed" value="yes" required> この資料の削除を確認</label>
+    <button class="danger">資料を削除</button>
+  </form>
+</details>
+{% endif %}
 {% endblock %}

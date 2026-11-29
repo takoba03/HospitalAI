@@ -1,0 +1,19 @@
+{% extends 'admin/base.html' %}
+{% block admin_content %}
+<div class="two-column">
+  <section class="panel table-scroll">
+    <h2>登録済みの部署</h2>
+    <table class="data-table"><thead><tr><th>部署コード</th><th>部署名</th><th>状態</th></tr></thead><tbody>
+      {% for row in rows %}<tr><td>{{ row.code }}</td><td>{{ row.name }}</td><td>{{ '有効' if row.active else '無効' }}</td></tr>{% endfor %}
+    </tbody></table>
+  </section>
+  <section class="panel">
+    <h2>CSVで登録・更新</h2>
+    <p class="muted">見出しは <code>code,name</code> または <code>code,name,active</code>。部署コードが一致すると上書きします。有効は1、無効は0です。</p>
+    <form method="post" enctype="multipart/form-data" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><label for="file">部署マスタのCSV</label>
+      <input id="file" type="file" name="file" accept=".csv" required><button class="primary">登録・更新する</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

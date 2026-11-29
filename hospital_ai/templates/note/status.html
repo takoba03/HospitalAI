@@ -19,7 +19,7 @@
           {% if not source.chunk_count and not source.unread_count %}<p class="muted detail">検索できる文字はありません。</p>{% endif %}
           {% if source.embedding_model != embedding_model %}<p class="issue">埋め込みモデルが変更されています。元のモデルを指定するか、別のノートブックに再登録してください。</p>{% endif %}
           {% endif %}
-          {% if source.error %}<p class="issue">{{ source.error }}</p>{{ retry(source) }}{% endif %}
+          {% if source.error %}<p class="issue">{{ source.error }}</p>{% if can_contribute and source.submitted_by == user.uid %}{{ retry(source) }}{% endif %}{% endif %}
         </div>
         <span class="status {{ source.status }}">{{ states[source.status] }}</span>
       </li>

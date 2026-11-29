@@ -1,10 +1,24 @@
-# 第2段階の開発設定。架空資料を使い、127.0.0.1 で起動する。
+# 第3段階の開発設定。架空資料を使い、127.0.0.1 で起動する。
 development = true
 data_dir = "data"
 modules = ["note", "sample"]
 
 [module_access.note]
 mode = "all"
+
+[filemaker]
+token_ttl = 60
+clock_skew = 30
+idle_minutes = 30
+session_hours = 8
+
+[filemaker.keys]
+# 本物の鍵は config.toml または HOSPITAL_AI_FM_KEYS_JSON に設定する。
+
+[logging]
+audit_days = 1825
+operation_days = 30
+
 
 [ollama]
 port = 11435
@@ -33,3 +47,4 @@ image_min_confidence = 0.35
 upload_mb = 200
 source_limit = 50
 retrieval_count = 8
+audit_questions = true

@@ -11,7 +11,10 @@ import sqlite_vec
 from ...core.documents import read_document
 from ...core.document_types import Page, TextRegion
 from ...core.jobs import JobError, JobHandler
+from ...core.modules import allowed
 from ...core.storage import StorageClass
+from ...core.web import stored_user
+from .access import can_access
 from .search import Search, chunks_for
 
 
@@ -29,6 +32,10 @@ def initialize(services):
         conn.execute("BEGIN IMMEDIATE")
         if not any(row["name"] == "page_number" for row in conn.execute("PRAGMA table_info(note_chunks)")):
             conn.execute("ALTER TABLE note_chunks ADD COLUMN page_number INTEGER")
+        if not any(row["name"] == "visibility" for row in conn.execute("PRAGMA table_info(note_notebooks)")):
+            conn.execute("ALTER TABLE note_notebooks ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private'")
+            conn.execute("ALTER TABLE note_notebooks ADD COLUMN department TEXT")
+            conn.execute("ALTER TABLE note_notebooks ADD COLUMN updated REAL")
         if not conn.execute("SELECT 1 FROM note_migrations WHERE version=2").fetchone():
             migrate_sources(conn)
             conn.execute("INSERT INTO note_migrations VALUES(2)")
@@ -58,9 +65,11 @@ def migrate_sources(conn):
         conn.execute("UPDATE note_sources SET job_id=? WHERE id=?", (job_id, source["id"]))
 
 
-def can_view(user, notebook):
-    # 第2段階も本人用。部署共有・個別閲覧許可もこの関数に集約する。
-    return notebook is not None and notebook["owner"] == user.uid
+def verify_job_access(conn, services, uid, notebook_id, action):
+    user = stored_user(conn, services.settings, uid)
+    notebook = conn.execute("SELECT * FROM note_notebooks WHERE id=?", (notebook_id,)).fetchone()
+    if user is None or not allowed(conn, services.settings, user, "note") or not can_access(conn, user, notebook, action):
+        raise JobError("資料の利用権限を確認できません。ノートブックの公開範囲を確認してください。")
 
 
 def ingest_handler(services):
@@ -71,11 +80,10 @@ def ingest_handler(services):
 
     def ingest(job):
         with services.db.connect() as conn:
-            source = conn.execute("SELECT s.* FROM note_sources s JOIN note_notebooks n ON n.id=s.notebook_id "
-                                  "WHERE s.id=? AND n.owner=?", (job["target"], job["uid"])).fetchone()
-        if source is None:
-            raise JobError("資料を開けません。ノートブックから登録し直してください。")
-        with services.db.connect() as conn:
+            source = conn.execute("SELECT * FROM note_sources WHERE id=? AND job_id=?", (job["target"], job["id"])).fetchone()
+            if source is None:
+                raise JobError("資料を開けません。ノートブックから登録し直してください。")
+            verify_job_access(conn, services, job["uid"], source["notebook_id"], "contribute")
             changed = conn.execute("SELECT page_number FROM note_read_tasks WHERE job_id=?", (job["id"],)).fetchone()
             overrides = {row["number"]: row["method"] for row in conn.execute(
                 "SELECT number,method FROM note_read_overrides WHERE source_id=?", (source["id"],))}
@@ -97,6 +105,8 @@ def ingest_handler(services):
             for chunk, vector in zip(batch, vectors, strict=True):
                 indexed.append((*chunk, sqlite_vec.serialize_float32(vector), " ".join(search.tokens(chunk[4]))))
         with services.db.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            verify_job_access(conn, services, job["uid"], source["notebook_id"], "contribute")
             # 再実行でも既存の全文索引を二重に作らない。
             conn.execute("DELETE FROM note_fts WHERE rowid IN (SELECT id FROM note_chunks WHERE source_id=?)", (source["id"],))
             conn.execute("DELETE FROM note_chunks WHERE source_id=?", (source["id"],))
@@ -119,13 +129,14 @@ def answer_handler(services):
 
     def answer(job):
         with services.db.connect() as conn:
-            message = conn.execute("SELECT m.* FROM note_messages m JOIN note_notebooks n ON n.id=m.notebook_id "
-                                   "WHERE m.id=? AND m.uid=? AND n.owner=?", (job["target"], job["uid"], job["uid"])).fetchone()
-        if message is None:
-            raise JobError("質問を開けません。質問を入力し直してください。")
+            message = conn.execute("SELECT * FROM note_messages WHERE id=? AND uid=?", (job["target"], job["uid"])).fetchone()
+            if message is None:
+                raise JobError("質問を開けません。質問を入力し直してください。")
+            verify_job_access(conn, services, job["uid"], message["notebook_id"], "view")
         question = message["question"]
         vector = services.llm.embed([question])[0]
         with services.db.connect() as conn:
+            verify_job_access(conn, services, job["uid"], message["notebook_id"], "view")
             results = services.note_search.retrieve(conn, message["notebook_id"], question, vector,
                                                     services.settings.embedding_model, services.settings.retrieval_count)
         passages = []
@@ -157,6 +168,8 @@ def answer_handler(services):
             cleaned, used = NO_ANSWER, set()
         citations = [metadata[number] for number in sorted(used)]
         with services.db.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            verify_job_access(conn, services, job["uid"], message["notebook_id"], "view")
             conn.execute("UPDATE note_messages SET answer=?,citations=? WHERE id=?",
                          (cleaned, json.dumps(citations, ensure_ascii=False), message["id"]))
 

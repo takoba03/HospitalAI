@@ -1,0 +1,34 @@
+{% extends 'base.html' %}
+{% block title %}ノートブック設定 | 院内AI基盤{% endblock %}
+{% block scripts %}<script src="/static/notebook-access.js" defer></script>{% endblock %}
+{% block content %}
+<a class="breadcrumb" href="/note">← ノートブック一覧</a>
+<div class="intro"><div><h1>ノートブック設定</h1><p class="muted">{{ book.title }}</p></div></div>
+<div class="two-column">
+  <section class="panel">
+    <h2>名前と公開範囲</h2>
+    <form method="post" class="stack" data-scope-form data-before-scope="{{ book.visibility }}" data-before-department="{{ book.department or '' }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="title">ノートブック名</label><input id="title" name="title" maxlength="120" value="{{ book.title }}" required>
+      {% set current_scope = book.visibility %}{% set current_department = book.department %}{% include 'note/scope_fields.html' %}
+      <button class="primary">設定を保存</button>
+    </form>
+  </section>
+  {% if book.visibility != 'private' %}
+  <section class="panel table-scroll"><h2>閲覧履歴</h2>
+    <table class="data-table"><thead><tr><th>日時（日本時間）</th><th>利用者</th><th>操作</th></tr></thead><tbody>
+    {% for row in history %}<tr><td>{{ row.happened | jst }}</td><td>{{ row.name or row.uid }}</td><td>{{ actions[row.action] }}</td></tr>
+    {% else %}<tr><td colspan="3">閲覧履歴がありません。</td></tr>{% endfor %}
+    </tbody></table>
+  </section>
+  {% endif %}
+</div>
+<details class="panel admin-results"><summary>ノートブックの削除</summary>
+  <p class="muted">このノートブックの資料と回答を削除します。</p>
+  <form class="stack" method="post" action="/note/{{ book.id }}/delete">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="small-check"><input type="checkbox" name="confirmed" value="yes" required> このノートブックの削除を確認</label>
+    <button class="danger">ノートブックを削除</button>
+  </form>
+</details>
+{% endblock %}

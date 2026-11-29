@@ -5,6 +5,12 @@
   <div><h1>ポータル</h1><p class="muted">利用する機能を選んでください。</p></div>
   <a class="button" href="/jobs">処理待ちを確認 <span aria-hidden="true">→</span></a>
 </div>
+{% if notices %}
+<section class="panel portal-notices">
+  <h2>お知らせ</h2>
+  <ul class="entries">{% for notice in notices %}<li class="notice-body">{{ notice.body }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
 <div class="tiles">
   {% for module in modules %}
   <a class="tile panel" href="{{ module.prefix }}">

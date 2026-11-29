@@ -6,7 +6,9 @@
     {% elif source.status == 'running' %}<strong>処理中</strong>{% if source.total %}　{{ source.phase }} {{ source.completed }} / {{ source.total }}{% endif %}{% endif %}
     {% if source.error %}
     <p class="issue">{{ source.error }}</p>
+    {% if can_contribute and source.submitted_by == user.uid %}
     <form method="post" action="/note/{{ book.id }}/retry/{{ source.job_id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="quiet">再実行</button></form>
+    {% endif %}
     {% endif %}
   </section>
   {% endif %}

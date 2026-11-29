@@ -2,8 +2,11 @@
 {% block title %}{{ book.title }} | 院内AI基盤{% endblock %}
 {% block content %}
 <a class="breadcrumb" href="/note">← ノートブック一覧</a>
-<div class="intro book-heading"><div><h1>{{ book.title }}</h1><p class="muted">自分だけ</p></div></div>
-<div class="notebook-grid">
+<div class="intro book-heading"><div><h1>{{ book.title }}</h1><p class="muted">{{ scopes[book.visibility] }}{% if book.department %}・{{ department_labels.get(book.department, book.department) }}{% endif %}</p></div>
+  {% if can_edit %}<a class="button" href="/note/{{ book.id }}/settings">ノートブック設定</a>{% endif %}
+</div>
+<div class="{% if can_contribute %}notebook-grid{% else %}work-area{% endif %}">
+  {% if can_contribute %}
   <section class="panel sources-form">
     <h2>資料を登録</h2>
     <form action="/note/{{ book.id }}/sources" method="post" enctype="multipart/form-data" class="stack">
@@ -24,6 +27,7 @@
       </form>
     </details>
   </section>
+  {% endif %}
   {% include 'note/status.html' %}
 </div>
 {% endblock %}

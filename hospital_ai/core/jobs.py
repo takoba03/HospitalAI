@@ -19,11 +19,16 @@ STATES = {"queued": "待機中", "running": "処理中", "done": "完了", "fail
 
 
 class Queue:
-    def __init__(self, db, handlers):
+    def __init__(self, db, handlers, enabled=None):
         self.db = db
         self.handlers = handlers
         self.wake = Event()
         self.stopping = Event()
+        self.enabled = enabled or (lambda conn, module: True)
+        self.logger = None
+
+    def available(self, conn, row):
+        return (row["module"], row["kind"]) in self.handlers and self.enabled(conn, row["module"])
 
     def enqueue(self, conn, module, kind, uid, target, *, priority):
         if (module, kind) not in self.handlers:
@@ -51,7 +56,7 @@ class Queue:
 
     def positions(self, conn):
         rows = conn.execute("SELECT id,module,kind FROM core_jobs WHERE status='queued' ORDER BY priority, created, id")
-        return {job["id"]: rank for rank, job in enumerate(row for row in rows if (row["module"], row["kind"]) in self.handlers)}
+        return {job["id"]: rank for rank, job in enumerate(row for row in rows if self.available(conn, row))}
 
     def start(self):
         self.recover()
@@ -72,21 +77,14 @@ class Queue:
     def step(self):
         with self.db.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            job = conn.execute(
-                "SELECT * FROM core_jobs WHERE status='queued' ORDER BY priority, created, id LIMIT 1"
-            ).fetchone()
-            if job is None or (job["module"], job["kind"]) not in self.handlers:
-                if job is None:
-                    return False
-                # 一時停止中の機能の処理は保留し、他の機能を先に実行する。
-                job = next((row for row in conn.execute(
-                    "SELECT * FROM core_jobs WHERE status='queued' ORDER BY priority, created, id"
-                ) if (row["module"], row["kind"]) in self.handlers), None)
-                if job is None:
-                    return False
+            rows = conn.execute("SELECT * FROM core_jobs WHERE status='queued' ORDER BY priority, created, id")
+            job = next((row for row in rows if self.available(conn, row)), None)
+            if job is None:
+                return False
             conn.execute("UPDATE core_jobs SET status='running' WHERE id=?", (job["id"],))
             conn.execute("DELETE FROM core_job_progress WHERE job_id=?", (job["id"],))
 
+        started = time.perf_counter()
         status, error = "done", None
         try:
             self.handlers[job["module"], job["kind"]].run(job)
@@ -97,4 +95,7 @@ class Queue:
         with self.db.connect() as conn:
             conn.execute("UPDATE core_jobs SET status=?,error=?,finished=? WHERE id=?",
                          (status, error, time.time(), job["id"]))
+        if self.logger:
+            self.logger.info("job module=%s kind=%s status=%s elapsed_ms=%d", job["module"], job["kind"], status,
+                             (time.perf_counter() - started) * 1000)
         return True

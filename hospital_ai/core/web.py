@@ -1,13 +1,14 @@
-from dataclasses import dataclass
+from hashlib import sha256
 import hmac
+import json
 from pathlib import Path
-import secrets
 import time
 
 from fastapi import HTTPException, Request
-from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
+from .audit import timestamp
+from .filemaker import User
 from .modules import allowed
 
 
@@ -15,22 +16,42 @@ ROOT = Path(__file__).resolve().parents[1]
 COOKIE = "hospital_ai_session"
 
 
-@dataclass(frozen=True)
-class User:
-    uid: str
-    name: str
-    depts: tuple[str, ...]
-    role: str = "user"
-
-
 DEV_USERS = {
-    "demo": User("demo", "開発用 職員A", ("事務部（見本）",), "admin"),
-    "check": User("check", "開発用 職員B", ("検証部（見本）",)),
+    "demo": User("demo", "開発用 職員A", ("DEMO-A", "DEMO-C"), "admin"),
+    "check": User("check", "開発用 職員B", ("DEMO-B",)),
 }
+DEV_DEPARTMENTS = {"DEMO-A": "事務部（見本）", "DEMO-B": "検証部（見本）", "DEMO-C": "企画部（見本）"}
 
 
 def get_services(request: Request):
     return request.app.state.services
+
+
+def session_id(request):
+    token = request.cookies.get(COOKIE, "")
+    return digest(token) if len(token) == 43 and token.isascii() else None
+
+
+def digest(token):
+    return sha256(token.encode("ascii")).hexdigest()
+
+
+def user_from_row(row):
+    return User(row["uid"], row["name"], tuple(json.loads(row["depts"])), row["role"])
+
+
+def stored_user(conn, settings, uid):
+    if settings.development and uid in DEV_USERS:
+        return DEV_USERS[uid]
+    row = conn.execute("SELECT * FROM core_users WHERE uid=?", (uid,)).fetchone()
+    return user_from_row(row) if row else None
+
+
+def active_session(conn, request, now):
+    settings = get_services(request).settings
+    row = conn.execute("SELECT * FROM core_sessions WHERE id=? AND created>? AND last_seen>?",
+                       (session_id(request), now - settings.session_hours * 3600, now - settings.idle_minutes * 60)).fetchone()
+    return row if row and (row["method"] == "filemaker" or settings.development) else None
 
 
 def current_user(request):
@@ -38,16 +59,15 @@ def current_user(request):
         return request.state.user
     request.state.user = None
     services = get_services(request)
-    token = request.cookies.get(COOKIE, "")
-    if services.settings.development and len(token) == 43:
+    token = session_id(request)
+    if token:
         now = time.time()
         with services.db.connect() as conn:
-            row = conn.execute("SELECT * FROM core_sessions WHERE id=? AND created>? AND last_seen>?",
-                               (token, now - 28800, now - 1800)).fetchone()
-            if row and row["uid"] in DEV_USERS:
-                request.state.user = DEV_USERS[row["uid"]]
+            row = active_session(conn, request, now)
+            if row:
+                request.state.user = user_from_row(row)
                 request.state.csrf = row["csrf"]
-                if now - row["last_seen"] >= 60 and request.headers.get("HX-Request") != "true":
+                if request.headers.get("HX-Request") != "true" and now - row["last_seen"] >= 1:
                     conn.execute("UPDATE core_sessions SET last_seen=? WHERE id=?", (now, token))
     return request.state.user
 
@@ -55,15 +75,18 @@ def current_user(request):
 def require_user(request: Request):
     user = current_user(request)
     if user is None:
-        raise HTTPException(401, "セッションを確認できません。入口から開き直してください。")
+        message = "入口から開き直してください。" if get_services(request).settings.development else "FileMakerから起動してください。"
+        raise HTTPException(401, message)
     return user
 
 
 def require_module(key):
     def check(request: Request):
         user = require_user(request)
-        if not allowed(get_services(request).settings, user, key):
-            raise HTTPException(403, "この機能を使う権限がありません。管理担当者に連絡してください。")
+        services = get_services(request)
+        with services.db.connect() as conn:
+            if not allowed(conn, services.settings, user, key):
+                raise HTTPException(403, "この機能を使う権限がありません。管理担当者に連絡してください。")
     return check
 
 
@@ -80,26 +103,21 @@ def verify_csrf(request, form):
         raise HTTPException(403, "操作を確認できません。ページを開き直してください。")
 
 
-def login(request, uid):
-    now = time.time()
-    token = secrets.token_urlsafe(32)
-    with get_services(request).db.connect() as conn:
-        conn.execute("DELETE FROM core_sessions WHERE id=? OR created<=? OR last_seen<=?",
-                     (request.cookies.get(COOKIE, ""), now - 28800, now - 1800))
-        conn.execute("INSERT INTO core_sessions VALUES(?,?,?,?,?)", (token, uid, secrets.token_urlsafe(32), now, now))
-    response = RedirectResponse("/", status_code=303)
-    response.set_cookie(COOKIE, token, max_age=28800, httponly=True, samesite="lax", secure=request.url.scheme == "https")
-    return response
-
-
 templates = Jinja2Templates(directory=ROOT / "templates")
+templates.env.filters["jst"] = timestamp
 
 
 def render(request, template, *, status_code=200, **context):
     user = current_user(request)
     services = get_services(request)
-    visible = [mod for mod in services.modules.values() if user and allowed(services.settings, user, mod.key)]
+    visible, labels = [], {}
+    if user:
+        with services.db.connect() as conn:
+            visible = [mod for mod in services.modules.values() if allowed(conn, services.settings, user, mod.key)]
+            labels = {row["code"]: row["name"] for row in conn.execute("SELECT code,name FROM core_departments")}
+        if services.settings.development:
+            labels = {**DEV_DEPARTMENTS, **labels}
     return templates.TemplateResponse(request, template, {
         "user": user, "modules": visible, "csrf": getattr(request.state, "csrf", ""),
-        "development": services.settings.development, **context,
+        "development": services.settings.development, "department_labels": labels, **context,
     }, status_code=status_code)

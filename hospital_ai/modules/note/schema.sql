@@ -1,5 +1,7 @@
 CREATE TABLE IF NOT EXISTS note_notebooks (
-    id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, created REAL NOT NULL
+    id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, created REAL NOT NULL,
+    visibility TEXT NOT NULL DEFAULT 'private' CHECK(visibility IN ('private','dept','all')),
+    department TEXT, updated REAL
 );
 CREATE TABLE IF NOT EXISTS note_sources (
     id TEXT PRIMARY KEY, notebook_id TEXT NOT NULL REFERENCES note_notebooks(id),
@@ -35,3 +37,8 @@ CREATE TABLE IF NOT EXISTS note_read_tasks (
     job_id TEXT PRIMARY KEY REFERENCES core_jobs(id) ON DELETE CASCADE, page_number INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS note_migrations (version INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS note_grants (
+    notebook_id TEXT NOT NULL REFERENCES note_notebooks(id) ON DELETE CASCADE,
+    uid TEXT NOT NULL, expires REAL, granted_by TEXT NOT NULL, created REAL NOT NULL,
+    PRIMARY KEY(notebook_id,uid)
+);

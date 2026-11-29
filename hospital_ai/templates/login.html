@@ -9,6 +9,7 @@
     <select id="uid" name="uid">{% for person in users %}<option value="{{ person.uid }}">{{ person.name }}</option>{% endfor %}</select>
     <button class="primary">ポータルを開く</button>
   </form>
+  <p class="muted"><a href="/auth/token-test">トークン検証テスト</a></p>
   {% else %}
   <h1>FileMakerから起動してください</h1>
   <p class="muted">院内AI基盤への入口は、院内のFileMakerにあります。</p>

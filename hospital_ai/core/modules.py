@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from importlib import import_module
+import json
 import re
 from typing import Callable
 
@@ -19,6 +20,7 @@ class Module:
     audit_events: tuple[str, ...] = ()
     initialize: Callable | None = None
     jobs: tuple = ()
+    admin_router: APIRouter | None = None
 
 
 def discover(keys):
@@ -33,7 +35,19 @@ def discover(keys):
     return modules
 
 
-def allowed(settings, user, key):
+def policy_for(conn, settings, key):
+    row = conn.execute("SELECT mode,departments FROM core_module_access WHERE module=?", (key,)).fetchone()
+    if row:
+        return row["mode"], tuple(json.loads(row["departments"]))
     policy = (settings.module_access or {}).get(key, {})
-    mode = policy.get("mode", "all")
-    return mode == "all" or (mode == "departments" and bool(set(user.depts) & set(policy.get("departments", []))))
+    return policy.get("mode", "all"), tuple(policy.get("departments", []))
+
+
+def allowed(conn, settings, user, key):
+    mode, departments = policy_for(conn, settings, key)
+    if mode == "all":
+        return True
+    if mode != "departments":
+        return False
+    inactive = {row["code"] for row in conn.execute("SELECT code FROM core_departments WHERE active=0")}
+    return bool((set(user.depts) & set(departments)) - inactive)

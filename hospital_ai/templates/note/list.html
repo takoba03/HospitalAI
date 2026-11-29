@@ -1,22 +1,33 @@
 {% extends 'base.html' %}
 {% block title %}院内資料AIノート | 院内AI基盤{% endblock %}
+{% block scripts %}<script src="/static/notebook-access.js" defer></script>{% endblock %}
 {% block content %}
 <div class="intro"><div><h1>院内資料AIノート</h1><p class="muted">ノートブックに資料と質問をまとめます。</p></div></div>
 <div class="two-column">
   <section class="panel">
-    <h2>自分のノートブック</h2>
+    <h2>ノートブック</h2>
+    <nav class="scope-tabs" aria-label="公開範囲">
+      <a href="/note?q={{ search | urlencode }}"{% if not selected_scope %} aria-current="page"{% endif %}>すべて</a>
+      {% for value, label in scopes.items() %}<a href="/note?scope={{ value }}&amp;q={{ search | urlencode }}"{% if value == selected_scope %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+    </nav>
+    <form action="/note" method="get" class="inline-search">
+      <input type="hidden" name="scope" value="{{ selected_scope }}"><label for="q">ノートブック名</label>
+      <input id="q" name="q" value="{{ search }}" maxlength="120"><button>検索</button>
+    </form>
     {% if notebooks %}
     <ul class="entries">
-      {% for book in notebooks %}<li><a href="/note/{{ book.id }}">{{ book.title }}</a><small class="muted">資料 {{ book.total }}件</small></li>{% endfor %}
+      {% for book in notebooks %}<li><div><a href="/note/{{ book.id }}">{{ book.title }}</a><br><small class="muted">{{ scopes[book.visibility] }}{% if book.department %}・{{ department_labels.get(book.department, book.department) }}{% endif %}</small></div><small class="muted">資料 {{ book.total }}件</small></li>{% endfor %}
     </ul>
-    {% else %}<p class="muted">まだノートブックがありません。</p>{% endif %}
+    {% else %}<p class="muted">条件に合うノートブックがありません。</p>{% endif %}
   </section>
   <section class="panel">
     <h2>新しいノートブック</h2>
-    <form action="/note" method="post" class="stack">
+    <form action="/note" method="post" class="stack" data-scope-form data-before-scope="private">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <label for="title">ノートブック名</label>
       <input id="title" name="title" maxlength="120" required>
+      {% set current_scope = 'private' %}{% set current_department = none %}{% set departments = user.depts %}
+      {% include 'note/scope_fields.html' %}
       <button class="primary">作成する</button>
     </form>
   </section>

@@ -1,0 +1,9 @@
+<label for="visibility">公開範囲</label>
+<select id="visibility" name="visibility">
+  {% for value, label in scopes.items() %}<option value="{{ value }}"{% if value == current_scope %} selected{% endif %}>{{ label }}</option>{% endfor %}
+</select>
+<label for="department">部署内で共有する部署</label>
+<select id="department" name="department"><option value="">部署を選択</option>
+  {% for code in departments %}<option value="{{ code }}"{% if code == current_department %} selected{% endif %}>{{ department_labels.get(code, code) }}</option>{% endfor %}
+</select>
+<label class="small-check"><input type="checkbox" name="confirm_share" value="yes"> 公開範囲を広げる場合は、登録済みの資料が共有されることを確認</label>

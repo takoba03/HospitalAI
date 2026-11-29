@@ -9,41 +9,39 @@ from fastapi.responses import RedirectResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
+from ...core.audit import record
 from ...core.jobs import JobError, STATES
 from ...core.documents import DOCUMENT_KINDS
 from ...core.storage import StorageClass
 from ...core.web import current_user, get_services, render, verify_csrf
-from . import viewer
-from .access import open_notebook
-from .service import CITATION, can_view
+from . import manage, viewer
+from .access import SCOPES, authorized_user, can_access, field, open_notebook, scope_fields
+from .service import CITATION
 
 
 router = APIRouter()
 
 
-def field(form, name, limit, message):
-    value = form.get(name, "")
-    if not isinstance(value, str) or not 1 <= len(value.strip()) <= limit:
-        raise HTTPException(400, message)
-    return value.strip()
-
-
-def section_data(conn, request, key):
+def section_data(conn, request, key, *, audit_view=False):
     notebook = open_notebook(conn, request, key)
+    user = current_user(request)
+    if audit_view:
+        record(conn, "note", "notebook_viewed", request=request, uid=user.uid, target=key.hex, notebook=key.hex)
     data = (key.hex,)
-    sources = conn.execute("SELECT s.*,j.status,j.error,p.completed,p.total,p.phase, "
+    sources = conn.execute("SELECT s.*,j.status,j.error,j.uid AS submitted_by,p.completed,p.total,p.phase, "
                            "(SELECT COUNT(*) FROM note_chunks c WHERE c.source_id=s.id) AS chunk_count "
                            "FROM note_sources s JOIN core_jobs j ON j.id=s.job_id LEFT JOIN core_job_progress p ON p.job_id=j.id "
                            "WHERE s.notebook_id=? ORDER BY s.created DESC", data).fetchall()
     messages = conn.execute("SELECT m.*,j.status,j.error FROM note_messages m JOIN core_jobs j ON j.id=m.job_id "
                             "WHERE m.notebook_id=? AND m.uid=? ORDER BY m.created DESC LIMIT 50",
-                            (key.hex, current_user(request).uid)).fetchall()
+                            (key.hex, user.uid)).fetchall()
     messages = [answer_links(row, key.hex) for row in reversed(messages)]
     model = get_services(request).settings.embedding_model
     ready = any(row["status"] == "done" and row["embedding_model"] == model and row["chunk_count"] for row in sources)
     active = any(row["status"] in {"queued", "running"} for row in [*sources, *messages])
     return dict(book=notebook, sources=sources, messages=messages, ready=ready, active=active, states=STATES,
-                embedding_model=model, positions=get_services(request).queue.positions(conn))
+                embedding_model=model, positions=get_services(request).queue.positions(conn), scopes=SCOPES,
+                can_edit=can_access(conn, user, notebook, "edit"), can_contribute=can_access(conn, user, notebook, "contribute"))
 
 
 def answer_links(row, notebook):
@@ -66,30 +64,40 @@ def answer_links(row, notebook):
 
 
 @router.get("")
-def notebooks(request: Request):
+def notebooks(request: Request, scope: str = "", q: str = ""):
     services = get_services(request)
-    user = current_user(request)
+    if scope and scope not in SCOPES or len(q) > 120:
+        raise HTTPException(400, "ノートブックの検索条件を確認してください。")
     with services.db.connect() as conn:
+        user = authorized_user(conn, request)
         rows = conn.execute("SELECT n.*,(SELECT count(*) FROM note_sources s WHERE s.notebook_id=n.id) AS total "
-                            "FROM note_notebooks n WHERE owner=? ORDER BY created DESC", (user.uid,)).fetchall()
-    return render(request, "note/list.html", notebooks=[row for row in rows if can_view(user, row)])
+                            "FROM note_notebooks n WHERE (?='' OR visibility=?) AND (?='' OR instr(lower(title),lower(?))>0) "
+                            "ORDER BY coalesce(updated,created) DESC", (scope, scope, q, q)).fetchall()
+        books = [row for row in rows if can_access(conn, user, row)]
+    return render(request, "note/list.html", notebooks=books, scopes=SCOPES, selected_scope=scope, search=q)
 
 
 @router.post("")
 async def create_notebook(request: Request):
-    async with request.form(max_files=0, max_fields=2) as form:
+    async with request.form(max_files=0, max_fields=5) as form:
         verify_csrf(request, form)
         title = field(form, "title", 120, "ノートブック名を1〜120文字で入力してください。")
-    key = uuid4().hex
-    with get_services(request).db.connect() as conn:
-        conn.execute("INSERT INTO note_notebooks VALUES(?,?,?,?)", (key, current_user(request).uid, title, time.time()))
+        key, now = uuid4().hex, time.time()
+        with get_services(request).db.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            user = authorized_user(conn, request)
+            scope, department = scope_fields(conn, user, form)
+            conn.execute("INSERT INTO note_notebooks(id,owner,title,created,visibility,department,updated) VALUES(?,?,?,?,?,?,?)",
+                         (key, user.uid, title, now, scope, department, now))
+            record(conn, "note", "notebook_created", request=request, uid=user.uid, target=key, notebook=key,
+                   details={"visibility": scope, "department": department})
     return RedirectResponse(f"/note/{key}", status_code=303)
 
 
 @router.get("/{key}")
 def notebook(request: Request, key: UUID):
     with get_services(request).db.connect() as conn:
-        context = section_data(conn, request, key)
+        context = section_data(conn, request, key, audit_view=True)
     return render(request, "note/book.html", **context)
 
 
@@ -119,7 +127,7 @@ def store_source(request, key, title, kind, blocks):
             raise HTTPException(400, "文字を含む資料を選んでください。")
         with services.db.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            open_notebook(conn, request, key)
+            open_notebook(conn, request, key, "contribute")
             digest = hash_value.hexdigest()
             if conn.execute("SELECT 1 FROM note_sources WHERE notebook_id=? AND digest=?", (key.hex, digest)).fetchone():
                 raise HTTPException(409, "同じ内容の資料が登録済みです。資料の一覧を確認してください。")
@@ -130,6 +138,8 @@ def store_source(request, key, title, kind, blocks):
             conn.execute("INSERT INTO core_storage_items VALUES(?,?,?,?,?)", (item, "note", uid, StorageClass.LONG_TERM, time.time()))
             conn.execute("INSERT INTO note_sources(id,notebook_id,storage_id,title,kind,digest,job_id,created) VALUES(?,?,?,?,?,?,?,?)",
                          (source_id, key.hex, item, title, kind, digest, job, time.time()))
+            conn.execute("UPDATE note_notebooks SET updated=? WHERE id=?", (time.time(), key.hex))
+            record(conn, "note", "source_added", request=request, uid=uid, target=source_id, notebook=key.hex)
     except Exception:
         dest.unlink(missing_ok=True)
         raise
@@ -140,7 +150,7 @@ def store_source(request, key, title, kind, blocks):
 async def add_source(request: Request, key: UUID):
     services = get_services(request)
     with services.db.connect() as conn:
-        open_notebook(conn, request, key)
+        open_notebook(conn, request, key, "contribute")
     async with request.form(max_files=1, max_fields=3, max_part_size=512_000) as form:
         verify_csrf(request, form)
         file = form.get("file")
@@ -174,6 +184,7 @@ async def ask(request: Request, key: UUID):
     try:
         with services.db.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            open_notebook(conn, request, key)
             if not conn.execute("SELECT 1 FROM note_sources s JOIN core_jobs j ON j.id=s.job_id "
                                 "WHERE s.notebook_id=? AND s.embedding_model=? AND j.status='done' "
                                 "AND EXISTS (SELECT 1 FROM note_chunks c WHERE c.source_id=s.id) LIMIT 1",
@@ -182,6 +193,8 @@ async def ask(request: Request, key: UUID):
             job = services.queue.enqueue(conn, "note", "answer", uid, message, priority=10)
             conn.execute("INSERT INTO note_messages(id,notebook_id,uid,question,job_id,created) VALUES(?,?,?,?,?,?)",
                          (message, key.hex, uid, question, job, time.time()))
+            record(conn, "note", "question_asked", request=request, uid=uid, target=message, notebook=key.hex,
+                   details={"question": question} if services.settings.audit_questions else None)
     except JobError as exc:
         raise HTTPException(409, str(exc)) from None
     services.queue.wake.set()
@@ -198,6 +211,8 @@ async def retry(request: Request, key: UUID, job_id: UUID):
     with services.db.connect() as conn:
         uid = current_user(request).uid
         conn.execute("BEGIN IMMEDIATE")
+        source_job = conn.execute("SELECT 1 FROM note_sources WHERE job_id=? AND notebook_id=?", (job_id.hex, key.hex)).fetchone()
+        open_notebook(conn, request, key, "contribute" if source_job else "view")
         active = conn.execute("SELECT count(*) FROM core_jobs WHERE uid=? AND status IN ('queued','running')", (uid,)).fetchone()[0]
         if active >= 10:
             raise HTTPException(409, "処理待ちが上限に達しました。処理が終わってからやり直してください。")
@@ -215,3 +230,4 @@ async def retry(request: Request, key: UUID, job_id: UUID):
 
 
 router.include_router(viewer.router)
+router.include_router(manage.router)

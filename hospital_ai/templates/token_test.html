@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block title %}トークン検証テスト | 院内AI基盤{% endblock %}
+{% block content %}
+<section class="panel login">
+  <h1>トークン検証テスト</h1>
+  <p class="muted">FileMakerの起動URLにある <code>token=</code> の後ろの値を貼り付けてください。検証画面ではトークンを消費しません。</p>
+  <form method="post" action="/auth/token-test" class="stack">
+    <label for="token">トークン</label>
+    <textarea id="token" name="token" rows="5" maxlength="{{ max_token }}" autocomplete="off" spellcheck="false" required></textarea>
+    <button class="primary">検証する</button>
+  </form>
+  {% if result %}<p role="status"><strong>{{ result }}</strong></p>{% endif %}
+  <a href="/">入口に戻る</a>
+</section>
+{% endblock %}

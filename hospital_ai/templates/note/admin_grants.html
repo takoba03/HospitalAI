@@ -1,0 +1,27 @@
+{% extends 'admin/base.html' %}
+{% block actions %}<a href="/admin/note/notebooks" class="button">ノートブック一覧</a>{% endblock %}
+{% block admin_content %}
+<div class="two-column">
+  <section class="panel table-scroll"><h2>登録済みの閲覧許可</h2>
+    <table class="data-table"><thead><tr><th>ノートブック</th><th>利用者</th><th>期限</th><th>操作</th></tr></thead><tbody>
+    {% for row in rows %}<tr><td>{{ row.title }}</td><td>{{ row.name or row.uid }}</td>
+      <td>{% if row.expires is none %}期限なし{% else %}{{ row.expires | jst }}{% if row.expires <= now %}<br>期限切れ{% endif %}{% endif %}</td>
+      <td><form method="post" action="/admin/note/grants">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="notebook" value="{{ row.notebook_id }}"><input type="hidden" name="uid" value="{{ row.uid }}"><button name="action" value="remove">取り消す</button>
+      </form></td></tr>
+    {% else %}<tr><td colspan="4">個別閲覧許可がありません。</td></tr>{% endfor %}
+    </tbody></table>
+  </section>
+  <section class="panel"><h2>閲覧許可を付ける</h2>
+    <form method="post" action="/admin/note/grants" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="notebook">ノートブック</label>
+      <select id="notebook" name="notebook" required><option value="">選んでください</option>{% for book in books %}<option value="{{ book.id }}"{% if selected == book.id %} selected{% endif %}>{{ book.title }}</option>{% endfor %}</select>
+      <label for="uid">対象の職員</label>
+      <select id="uid" name="uid" required><option value="">選んでください</option>{% for person in users %}<option value="{{ person.uid }}">{{ person.name }}（{{ person.uid }}）</option>{% endfor %}</select>
+      <label for="expires">有効期限（日本時間、省略で期限なし）</label><input type="datetime-local" id="expires" name="expires">
+      <button class="primary" name="action" value="add">閲覧許可を保存</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

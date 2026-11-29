@@ -1,5 +1,7 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+import json
+import os
 import re
 import tomllib
 
@@ -28,6 +30,14 @@ class Settings:
     upload_mb: int = 200
     source_limit: int = 50
     retrieval_count: int = 8
+    filemaker_keys: dict = field(default_factory=dict, repr=False)
+    token_ttl: int = 60
+    clock_skew: int = 30
+    idle_minutes: int = 30
+    session_hours: int = 8
+    audit_days: int = 1825
+    operation_days: int = 30
+    audit_questions: bool = True
 
     def __post_init__(self):
         if type(self.development) is not bool:
@@ -47,6 +57,12 @@ class Settings:
         for threshold in (self.pdf_agreement, self.image_document_area, self.image_min_confidence):
             if type(threshold) not in {int, float} or not 0 < threshold <= 1:
                 raise ValueError("読み取りのしきい値を0より大きく1以下にしてください。")
+        auth_limits = ((self.token_ttl, 1, 300), (self.clock_skew, 0, 120), (self.idle_minutes, 1, 1440),
+                       (self.session_hours, 1, 168), (self.audit_days, 1, 36500), (self.operation_days, 1, 3650))
+        if any(type(value) is not int or not low <= value <= high for value, low, high in auth_limits):
+            raise ValueError("認証・ログの設定の数値と範囲を確認してください。")
+        if type(self.audit_questions) is not bool:
+            raise ValueError("audit_questions には true または false を指定してください。")
 
     @property
     def ocr_models(self):
@@ -62,6 +78,13 @@ def load_settings(path: Path) -> Settings:
         raw = tomllib.load(file)
     llm = raw.get("ollama", {})
     hardware = dict(raw.get("hardware", {}))
+    auth = dict(raw.get("filemaker", {}))
+    keys = auth.pop("keys", {})
+    if "HOSPITAL_AI_FM_KEYS_JSON" in os.environ:
+        try:
+            keys = json.loads(os.environ["HOSPITAL_AI_FM_KEYS_JSON"])
+        except ValueError:
+            raise ValueError("FileMakerの環境変数にある鍵の設定形式を確認してください。") from None
     for setting in ("ocr_model_dir", "ollama_log"):
         if hardware.get(setting):
             hardware[setting] = str((path.parent / hardware[setting]).resolve())
@@ -75,4 +98,7 @@ def load_settings(path: Path) -> Settings:
         **hardware,
         **raw.get("reading", {}),
         **raw.get("note", {}),
+        filemaker_keys=keys,
+        **auth,
+        **raw.get("logging", {}),
     )

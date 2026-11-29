@@ -1,0 +1,25 @@
+{% extends 'admin/base.html' %}
+{% block admin_content %}
+<section class="panel">
+  <form method="get" action="/admin/audit" class="audit-filters">
+    <label>開始日<input type="date" name="since" value="{{ filters.since }}"></label>
+    <label>終了日<input type="date" name="until" value="{{ filters.until }}"></label>
+    <label>利用者ID<input name="uid" value="{{ filters.uid }}"></label>
+    <label>機能<select name="module"><option value="">すべて</option><option value="core"{% if filters.module == 'core' %} selected{% endif %}>共通基盤</option>
+      {% for module in registered %}<option value="{{ module.key }}"{% if filters.module == module.key %} selected{% endif %}>{{ module.name }}</option>{% endfor %}</select></label>
+    <label>操作<select name="action"><option value="">すべて</option>{% for code, title in actions.items() %}<option value="{{ code }}"{% if filters.action == code %} selected{% endif %}>{{ title }}</option>{% endfor %}</select></label>
+    <button class="primary">検索</button><button formaction="/admin/audit.csv">条件でCSV出力</button>
+  </form>
+  {% if truncated %}<p class="muted">直近300件を表示しています。全件を確認するには検索条件を絞ってください。</p>{% endif %}
+</section>
+<section class="panel table-scroll admin-results"><table class="data-table">
+  <thead><tr><th>日時（日本時間）</th><th>利用者ID</th><th>機能</th><th>操作</th><th>対象・詳細</th><th>接続元IP</th></tr></thead>
+  <tbody>{% for row in rows %}<tr>
+    <td>{{ row.happened | jst }}</td><td>{{ row.uid or '—' }}</td><td>{{ row.module }}</td><td>{{ actions.get(row.action, row.action) }}</td><td>
+      {% if row.target %}<span class="muted">{{ row.target }}</span>{% endif %}
+      {% if details[row.id].reason %}<div>{{ reasons.get(details[row.id].reason, details[row.id].reason) }}</div>{% endif %}
+      {% if details[row.id] %}<details><summary>詳細</summary><pre>{{ row.details }}</pre></details>{% endif %}
+    </td><td>{{ row.ip or '—' }}</td>
+  </tr>{% else %}<tr><td colspan="6">条件に一致する記録はありません。</td></tr>{% endfor %}</tbody>
+</table></section>
+{% endblock %}

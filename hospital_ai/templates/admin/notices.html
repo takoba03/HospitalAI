@@ -1,0 +1,23 @@
+{% extends 'admin/base.html' %}
+{% block admin_content %}
+<div class="two-column">
+  <section class="panel"><h2>登録済みのお知らせ</h2>
+    <ul class="entries">
+    {% for row in rows %}<li>
+      <div><div class="notice-body">{{ row.body }}</div><small class="muted">{{ row.begins | jst }}から {% if row.ends %}{{ row.ends | jst }}まで{% endif %}</small></div>
+      {% if row.ends is none or row.ends > now %}<form method="post" action="/admin/notices/{{ row.id }}/close"><input type="hidden" name="csrf" value="{{ csrf }}"><button>表示を終了</button></form>
+      {% else %}<span class="status">終了</span>{% endif %}
+    </li>{% else %}<li>お知らせはありません。</li>{% endfor %}
+    </ul>
+  </section>
+  <section class="panel"><h2>新しいお知らせ</h2>
+    <form method="post" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="body">本文</label><textarea id="body" name="body" maxlength="1000" rows="4" required></textarea>
+      <label for="begins">表示開始（省略するとすぐに表示）</label><input id="begins" name="begins" type="datetime-local">
+      <label for="ends">表示終了（省略すると終了日時なし）</label><input id="ends" name="ends" type="datetime-local">
+      <small class="muted">日時は日本時間です。</small><button class="primary">登録する</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

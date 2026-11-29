@@ -1,0 +1,10 @@
+{% extends 'admin/base.html' %}
+{% block admin_content %}
+<section class="panel">
+  <dl class="facts"><dt>ディスクの空き容量</dt><dd>{{ '%.1f' | format(disk / 1073741824) }} GiB</dd></dl>
+  <table class="data-table"><thead><tr><th>保管区分</th><th>ファイル数</th><th>容量</th></tr></thead><tbody>
+  {% for name, count, size in rows %}<tr><td>{{ name }}</td><td>{{ count }}</td><td>{{ '%.1f' | format(size / 1048576) }} MiB</td></tr>{% endfor %}
+  </tbody></table>
+  <p class="notice">期限付き保管と期限切れの集計は情報マスキングの段階で有効になります。</p>
+</section>
+{% endblock %}

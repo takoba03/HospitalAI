@@ -1,0 +1,10 @@
+{% extends 'admin/base.html' %}
+{% block admin_content %}
+<section class="panel table-scroll">
+  <table class="data-table"><thead><tr><th>利用者ID</th><th>機能</th><th>処理</th><th>状態</th><th>登録日時</th><th>経過秒数</th></tr></thead><tbody>
+  {% for row in rows %}<tr><td>{{ row.uid }}</td><td>{{ registry[row.module].name if row.module in registry else '共通基盤' }}</td>
+  <td>{{ labels.get((row.module,row.kind), '処理') }}</td><td><span class="status {{ row.status }}">{{ states.get(row.status, row.status) }}</span></td>
+  <td>{{ row.created | jst }}</td><td>{{ row.elapsed }}</td></tr>{% else %}<tr><td colspan="6">処理の記録はありません。</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+{% endblock %}
