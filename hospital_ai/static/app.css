@@ -41,6 +41,7 @@ h2 { font-size: 1.16rem; margin-bottom: 1rem; }
 .tile-icon { background: var(--light); color: var(--teal); font-size: 1.35rem; }
 .tile-link { margin-top: auto; color: var(--teal); font-size: .9rem; font-weight: 700; }
 .two-column { display: grid; gap: 1rem; align-items: start; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
+.notebook-grid { display: grid; gap: 1rem; align-items: start; grid-template-columns: minmax(0, 9fr) minmax(0, 11fr); }
 .work-area { display: grid; gap: 1rem; min-width: 0; }
 .breadcrumb { display: inline-block; margin-bottom: 1.1rem; font-size: .93rem; }
 .book-heading h1, .entries strong, .question, .answer { overflow-wrap: anywhere; }
@@ -50,7 +51,7 @@ input, textarea, select, button, .button { font: inherit; }
 input:not([type="hidden"]), textarea, select { width: 100%; border: 1px solid #9fb4be; border-radius: .5rem; background: #fff; color: inherit; padding: .5rem .65rem; }
 textarea { resize: vertical; }
 input[type="file"] { font-size: .87rem; }
-.upload-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.upload-form { display: grid; gap: .65rem; }
 .upload-step { min-width: 0; padding: 1rem; border: 1px solid var(--border); border-radius: .65rem; background: #f7fafb; }
 .upload-step-title { display: block; margin: 0 0 .35rem; font-weight: 700; }
 .upload-step input[type="file"] { margin-top: .4rem; padding: .65rem; font-size: .95rem; cursor: pointer; }
@@ -126,7 +127,7 @@ button.danger { color: #8b2720; border-color: #e9c4c0; }
   .site-bar { gap: .5rem 1rem; }
   .site-nav { order: 2; flex-basis: 100%; }
   .layout { padding-top: 1.55rem; }
-  .two-column, .upload-form { grid-template-columns: minmax(0, 1fr); }
+  .two-column, .notebook-grid { grid-template-columns: minmax(0, 1fr); }
   .reader-grid { grid-template-columns: minmax(0, 1fr); }
   .reader-settings { grid-column: auto; }
   .page-links { max-height: 10rem; }

@@ -1,0 +1,5 @@
+{% macro retry(item) %}
+<form method="post" action="/note/{{ book.id }}/retry/{{ item.job_id }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><button class="quiet">再実行</button>
+</form>
+{% endmacro %}

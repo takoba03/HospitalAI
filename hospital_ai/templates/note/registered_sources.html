@@ -1,0 +1,24 @@
+{% from 'note/retry.html' import retry with context %}
+<section class="panel" id="registered-sources"{% if active %} hx-get="/note/{{ book.id }}/status" hx-trigger="load delay:2s" hx-swap="outerHTML" hx-select="#registered-sources" hx-select-oob="#chat"{% endif %}>
+  <h2>登録済みの資料</h2>
+  {% if sources %}
+  <ul class="entries">
+    {% for source in sources %}
+    <li id="source-{{ source.id }}">
+      <div><strong><a href="/note/{{ book.id }}/sources/{{ source.id }}">{{ source.title }}</a></strong>
+        {% if source.status == 'queued' and source.job_id in positions %}<p class="muted detail">順番待ち あと{{ positions[source.job_id] }}件</p>{% endif %}
+        {% if source.status == 'running' and source.total %}<p class="muted detail">{{ source.phase }} {{ source.completed }} / {{ source.total }}</p>{% endif %}
+        {% if source.status == 'done' %}
+        <p class="muted detail">{{ source.page_count }}{{ 'ページ' if source.kind in ['pdf','tif','tiff'] else '件' }}</p>
+        {% if source.unread_count %}<p class="issue">文字を読み取れなかったページが {{ source.unread_count }}件あります。</p>{% endif %}
+        {% if not source.chunk_count and not source.unread_count %}<p class="muted detail">検索できる文字はありません。</p>{% endif %}
+        {% if source.embedding_model != embedding_model %}<p class="issue">埋め込みモデルが変更されています。元のモデルを指定するか、別のノートブックに再登録してください。</p>{% endif %}
+        {% endif %}
+        {% if source.error %}<p class="issue">{{ source.error }}</p>{% if can_contribute and source.submitted_by == user.uid %}{{ retry(source) }}{% endif %}{% endif %}
+      </div>
+      <span class="status {{ source.status }}">{{ states[source.status] }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="muted">まだ資料がありません。</p>{% endif %}
+</section>

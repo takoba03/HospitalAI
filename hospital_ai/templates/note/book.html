@@ -6,36 +6,39 @@
 <div class="intro book-heading"><div><h1>{{ book.title }}</h1><p class="muted">{{ scopes[book.visibility] }}{% if book.department %}・{{ department_labels.get(book.department, book.department) }}{% endif %}</p></div>
   {% if can_edit %}<a class="button" href="/note/{{ book.id }}/settings">ノートブック設定</a>{% endif %}
 </div>
-<div class="work-area">
-  {% if can_contribute %}
-  <section class="panel sources-form">
-    <h2>資料を登録</h2>
-    <form action="/note/{{ book.id }}/sources" method="post" enctype="multipart/form-data" class="upload-form" id="note-upload">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <div class="upload-step">
-        <label class="upload-step-title" for="file">1. ファイルを選択</label>
-        <p class="muted detail" id="upload-formats">PDF・画像・Office文書・テキスト</p>
-        <input id="file" type="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.heic,.docx,.xlsx,.pptx,.txt,.md,.csv" aria-describedby="upload-formats" required>
-      </div>
-      <div class="upload-step">
-        <p class="upload-step-title">2. ファイル名を確認して登録</p>
-        <p class="upload-filename" id="upload-filename" role="status" hidden></p>
-        <button class="primary" type="submit">ファイルを登録</button>
-      </div>
-    </form>
-    <details>
-      <summary>テキストを貼り付ける</summary>
-      <form action="/note/{{ book.id }}/sources" method="post" class="stack">
+<div class="notebook-grid">
+  <div class="work-area">
+    {% if can_contribute %}
+    <section class="panel sources-form">
+      <h2>資料を登録</h2>
+      <form action="/note/{{ book.id }}/sources" method="post" enctype="multipart/form-data" class="upload-form" id="note-upload">
         <input type="hidden" name="csrf" value="{{ csrf }}">
-        <label for="source-title">資料のタイトル</label>
-        <input id="source-title" name="title" maxlength="120" required>
-        <label for="source-text">本文</label>
-        <textarea id="source-text" name="text" rows="6" maxlength="100000" required></textarea>
-        <button class="primary">テキストを登録</button>
+        <div class="upload-step">
+          <label class="upload-step-title" for="file">1. ファイルを選択</label>
+          <p class="muted detail" id="upload-formats">PDF・画像・Office文書・テキスト</p>
+          <input id="file" type="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.heic,.docx,.xlsx,.pptx,.txt,.md,.csv" aria-describedby="upload-formats" required>
+        </div>
+        <div class="upload-step">
+          <p class="upload-step-title">2. ファイル名を確認して登録</p>
+          <p class="upload-filename" id="upload-filename" role="status" hidden></p>
+          <button class="primary" type="submit">ファイルを登録</button>
+        </div>
       </form>
-    </details>
-  </section>
-  {% endif %}
-  {% include 'note/status.html' %}
+      <details>
+        <summary>テキストを貼り付ける</summary>
+        <form action="/note/{{ book.id }}/sources" method="post" class="stack">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <label for="source-title">資料のタイトル</label>
+          <input id="source-title" name="title" maxlength="120" required>
+          <label for="source-text">本文</label>
+          <textarea id="source-text" name="text" rows="6" maxlength="100000" required></textarea>
+          <button class="primary">テキストを登録</button>
+        </form>
+      </details>
+    </section>
+    {% endif %}
+    {% include 'note/registered_sources.html' %}
+  </div>
+  {% include 'note/chat.html' %}
 </div>
 {% endblock %}
