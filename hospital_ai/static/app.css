@@ -139,9 +139,16 @@ button.danger { color: #8b2720; border-color: #e9c4c0; }
   .intro { align-items: flex-start; flex-wrap: wrap; }
 }
 
-.mask-review { display: grid; grid-template-columns: minmax(10rem, 1fr) minmax(0, 3.1fr) minmax(12rem, 1.15fr); gap: 1rem; align-items: start; margin-block: 1rem; }
+.mask-review { display: grid; grid-template-columns: minmax(10rem, 1fr) minmax(0, 3fr) minmax(16rem, 1.4fr); gap: 1rem; align-items: start; margin-block: 1rem; }
 .mask-review .panel { min-width: 0; }
-.mask-list { grid-column: span 2; }
+.mask-page, .mask-list { grid-area: 1 / 2; }
+.mask-sidebar { grid-area: 1 / 3; min-width: 0; display: grid; gap: 1rem; }
+.mask-sidebar details > form, .mask-sidebar details > details { margin-top: .7rem; }
+.mask-search > * + details, .mask-search .mask-keywords { margin-top: .9rem; }
+.mask-search .mask-keywords strong, .mask-search code { overflow-wrap: anywhere; }
+.mask-search .mask-keywords button { white-space: nowrap; }
+.mask-category-settings .mask-category-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
+.mask-reading-options #recognized-text { max-height: 13rem; overflow: auto; }
 .mask-toolbar { display: flex; gap: .6rem 1rem; align-items: center; flex-wrap: wrap; margin-block: .6rem; }
 .mask-toolbar h2 { margin: 0 auto 0 0; }
 .mask-toolbar select { width: auto; max-width: 100%; }
@@ -191,10 +198,13 @@ button.danger { color: #8b2720; border-color: #e9c4c0; }
 #recognized-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .mask-review-link { display: inline-block; margin-block: .45rem; font-weight: 700; }
 @media (max-width: 1070px) {
-  .mask-review { grid-template-columns: minmax(10rem, 1fr) minmax(0, 3fr); }
-  .mask-list, .mask-candidates { grid-column: 2; }
+  .mask-review { grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr); }
+  .mask-files { grid-column: 1 / -1; }
+  .mask-page, .mask-list { grid-area: 2 / 1; }
+  .mask-sidebar { grid-area: 2 / 2; }
 }
 @media (max-width: 720px) {
   .mask-review { grid-template-columns: minmax(0, 1fr); }
-  .mask-list, .mask-candidates { grid-column: 1; }
+  .mask-page, .mask-list { grid-area: 3 / 1; }
+  .mask-sidebar { grid-area: 2 / 1; }
 }

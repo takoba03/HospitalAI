@@ -21,6 +21,7 @@ const keyword = document.getElementById("mask-keyword");
 function fillKeyword(text) {
     if (!keyword || !text.trim()) return;
     keyword.value = text.trim().slice(0, 120);
+    document.getElementById("mask-keyword-notice").textContent = "語句を入力しました。「語句を登録して検索」を押すと、全ファイルを検索します。";
     keyword.focus();
 }
 
@@ -31,6 +32,8 @@ document.getElementById("selection-keyword")?.addEventListener("click", () => {
 });
 
 const data = document.getElementById("mask-page-data");
+const candidatePanel = document.querySelector(".mask-candidates");
+if (candidatePanel && window.matchMedia("(max-width: 720px)").matches) candidatePanel.open = false;
 const candidateForms = new Map(Array.from(document.querySelectorAll("[data-candidate]"),
     form => [form.dataset.candidate, form]));
 for (const form of candidateForms.values()) {
@@ -125,7 +128,7 @@ if (data) {
         place(outline, [0, 0, 0, 0]);
         showRegions();
         hint.textContent = next === "keyword"
-            ? "認識された文字の周りをドラッグして選んでください。"
+            ? "画像で認識された文字をドラッグすると、「語句」欄に入力されます。"
             : "色付きの候補を選ぶと、適用と解除を切り替えます。";
     }
 
@@ -190,7 +193,12 @@ if (data) {
                 pieces.push(text.slice(region.start, region.end));
                 last = region.end;
             }
-            if (pieces.length) fillKeyword(pieces.join("").replace(/\s+/g, " "));
+            if (pieces.length) {
+                selectMode("");
+                fillKeyword(pieces.join("").replace(/\s+/g, " "));
+            } else {
+                hint.textContent = "選んだ範囲に認識された文字がありません。別の範囲を選ぶか、「語句」に直接入力してください。";
+            }
         }
     });
 }
