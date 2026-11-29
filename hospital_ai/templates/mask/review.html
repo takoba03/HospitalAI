@@ -1,0 +1,180 @@
+{% extends 'base.html' %}
+{% block title %}確認・調整 | 情報マスキング{% endblock %}
+{% block content %}
+{% set endpoint = '/mask/' ~ work.id ~ '/review/' ~ number ~ '/' ~ page %}
+{% set current = state.pages.get(position, {}) %}
+{% macro fields(action) -%}
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="revision" value="{{ work.job_id }}">
+<input type="hidden" name="action" value="{{ action }}">
+<input type="hidden" name="tab" value="{{ tab }}">
+{%- endmacro %}
+<a class="breadcrumb" href="/mask/{{ work.id }}">← {{ name }}の出力に戻る</a>
+<div class="intro">
+  <div><h1>確認・調整</h1><p class="muted">削除予定 {{ work.expires | jst }}</p></div>
+</div>
+<nav class="mask-toolbar" aria-label="表示の切り替え">
+  <a href="{{ endpoint }}" {% if tab != 'list' %}aria-current="page"{% endif %}>ページプレビュー</a>
+  <a href="{{ endpoint }}?tab=list" {% if tab == 'list' %}aria-current="page"{% endif %}>検出項目の一覧</a>
+</nav>
+<div class="mask-review">
+  <nav class="panel mask-files" aria-label="ファイルとページ">
+    <h2>ファイルとページ</h2>
+    {% for file in results.files %}
+    {% set file_no = loop.index %}
+    <details {% if number == file_no %}open{% endif %}>
+      <summary>ファイル {{ file_no }}（{{ file.kind | upper }}）</summary>
+      <ul>
+        {% for entry in file.review %}
+        {% set checked = state.pages.get(key_for_page(file_no, entry.number), {}).get('checked') %}
+        <li><a href="/mask/{{ work.id }}/review/{{ file_no }}/{{ entry.number }}" {% if number == file_no and page == entry.number %}aria-current="location"{% endif %}>{{ entry.label }}{% if file.kind == 'docx' %} {{ entry.number }}{% endif %}</a>
+          <span class="detail muted">{{ mode_names[entry.method] }}{% if checked %}・確認済み{% endif %}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% if number == file_no %}
+      <form method="post" action="{{ endpoint }}">
+        {{ fields('check-file') }}
+        <button name="enabled" value="yes">ファイルを確認済みにする</button>
+        <button name="enabled" value="no">確認済みを取り消す</button>
+      </form>
+      {% endif %}
+    </details>
+    {% endfor %}
+  </nav>
+  {% if tab == 'list' %}
+  <section class="panel mask-list">
+    <h2>検出項目の一覧</h2>
+    {% if results.groups %}
+    <div class="table-scroll"><table class="data-table">
+      <thead><tr><th>検出した語</th><th>カテゴリ</th><th>適用箇所</th><th>代替テキスト</th><th>全ファイル</th></tr></thead>
+      <tbody>
+      {% for group in results.groups %}
+      <tr>
+        <td><a href="/mask/{{ work.id }}/review/{{ group.file }}/{{ group.page }}">{{ group.text }}</a></td><td>{{ group.category }}</td>
+        <td>{{ group.active }} / {{ group.total }}</td><td>{{ group.label }}</td>
+        <td><form method="post" action="{{ endpoint }}">{{ fields('group') }}
+          <input type="hidden" name="target" value="{{ group.id }}">
+          <button name="enabled" value="{{ 'no' if group.active else 'yes' }}">{{ 'すべて解除' if group.active else 'すべて適用' }}</button>
+        </form></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}<p class="muted">文字の候補はありません。</p>{% endif %}
+  </section>
+  {% else %}
+  <section class="panel mask-page">
+    <div class="mask-toolbar">
+      <h2>{{ reading.label }}</h2>
+      <form method="post" action="{{ endpoint }}">{{ fields('check') }}
+        <button name="enabled" value="{{ 'no' if current.checked else 'yes' }}">{{ '確認済みを取り消す' if current.checked else '確認済みにする' }}</button>
+      </form>
+    </div>
+    {% if current.checked %}<p class="muted">確認済み</p>{% endif %}
+    <p class="detail">読み取り方式 {{ mode_names[reading.method] }}{% if reading.evidence.classification %}・{{ classes[reading.evidence.classification] }}{% endif %}</p>
+    {% if reading.evidence.reason %}<p class="detail muted">{{ reading.evidence.reason }}</p>{% endif %}
+    {% if reading.evidence.agreement is not none and 'agreement' in reading.evidence %}<p class="detail muted">文字層とOCRの一致率 {{ (reading.evidence.agreement * 100) | round | int }}%</p>{% endif %}
+    {% if 'coverage' in reading.evidence %}<p class="detail muted">文字領域の割合 {{ (reading.evidence.coverage * 100) | round | int }}%{% if reading.evidence.aligned %}・文字の行が整列{% endif %}{% if reading.evidence.light_background %}・明るい背景{% endif %}</p>{% endif %}
+    {% if reading.face_checked and not reading.face_device %}<p class="issue">顔検出を実行できませんでした。画像を確認してください。</p>{% endif %}
+    {% if reading.keyword_timeouts %}<p class="issue">このページで正規表現{{ reading.keyword_timeouts }}件が時間内に完了しませんでした。式を簡潔にして再検出してください。</p>{% endif %}
+    {% if reading.image %}
+    <form class="mask-toolbar" method="post" action="{{ endpoint }}">
+      {{ fields('mode') }}
+      <label for="reading-mode">読み取り方法</label>
+      <select name="mode" id="reading-mode">
+        {% set choices = [('auto', '自動'), ('ocr', 'OCR'), ('text', 'テキスト層')] if results.files[number-1].kind == 'pdf' else [('auto', '自動'), ('ocr', 'OCR'), ('skip', 'OCRなし')] %}
+        {% for mode, title in choices %}<option value="{{ mode }}" {% if reading.mode == mode %}selected{% endif %}>{{ title }}</option>{% endfor %}
+      </select>
+      <button>このページを読み直す</button>
+    </form>
+    <div class="mask-toolbar">
+      <label><input id="show-reading" type="checkbox"> 認識した文字の範囲</label>
+      <button type="button" id="draw-mask" aria-pressed="false">範囲を指定</button>
+      <button type="button" id="pick-keyword" aria-pressed="false">文字を選んでキーワードに追加</button>
+      {% if results.files[number-1].kind in ['pdf','docx'] %}
+        {% if results.files[number-1].kind == 'pdf' %}<a href="/mask/{{ work.id }}/preview/{{ number }}?page={{ page }}">処理後の画像</a>
+        {% else %}<a href="{{ endpoint }}/image?masked=true">処理後の画像</a>{% endif %}
+      {% else %}<a href="/mask/{{ work.id }}/preview/{{ number }}?page={{ page }}">処理後の画像</a>{% endif %}
+    </div>
+    <div class="mask-image" id="mask-image">
+      <img src="{{ endpoint }}/image" alt="{{ reading.label }}の原稿" draggable="false">
+      <svg id="mask-overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"></svg>
+    </div>
+    <p class="detail muted" id="mask-hint" role="status">色付きの候補を選ぶと、適用と解除を切り替えます。</p>
+    <form class="mask-toolbar" id="rectangle-form" method="post" action="{{ endpoint }}" hidden>
+      {{ fields('manual') }}
+      {% for name in ('x0', 'y0', 'x1', 'y1') %}<input name="{{ name }}" type="hidden">{% endfor %}
+      <label for="rectangle-method">指定範囲の方式</label>
+      <select name="method" id="rectangle-method"><option value="black">墨消し</option><option value="white">白塗り</option><option value="blur">ぼかし</option></select>
+      <button class="primary">範囲を保存</button>
+    </form>
+    <script type="application/json" id="mask-page-data">{{ {'regions': reading.regions, 'candidates': candidates, 'threshold': threshold} | tojson }}</script>
+    {% endif %}
+    {% if reading.text %}
+    <details {% if not reading.image %}open{% endif %}>
+      <summary>{{ '認識された文字' if reading.image else '原文' }}</summary>
+      <pre id="recognized-text" class="extracted">{{ reading.text }}</pre>
+      <button type="button" id="selection-keyword">選択した文字をキーワードに追加</button>
+      {% if not reading.image %}<a href="/mask/{{ work.id }}/preview/{{ number }}">置換後のテキスト</a>{% endif %}
+    </details>
+    {% endif %}
+  </section>
+  <section class="panel mask-candidates">
+    <h2>このページの候補</h2>
+    {% if not candidates %}<p class="muted">候補はありません。</p>{% endif %}
+    {% for candidate in candidates %}
+    <form class="mask-candidate stack" data-candidate="{{ candidate.id }}" method="post" action="{{ endpoint }}">
+      {{ fields('candidate') }}
+      <input type="hidden" name="target" value="{{ candidate.id }}">
+      <strong>{{ candidate.original }}</strong>
+      <span class="detail muted">{{ candidate.category }}{% if candidate.label %}・{{ candidate.label }}{% endif %}</span>
+      {% if reading.image and not candidate.boxes %}<span class="issue detail">位置を特定できませんでした。画面で範囲を指定してください。</span>{% endif %}
+      <label><input type="checkbox" name="enabled" value="yes" {% if candidate.enabled %}checked{% endif %}> 適用</label>
+      <select name="method" aria-label="{{ candidate.original }}の方式">
+        {% for method in editable_methods(candidate, reading.image) %}<option value="{{ method }}" {% if candidate.method == method %}selected{% endif %}>{{ methods[method] }}</option>{% endfor %}
+      </select>
+      <button class="save-candidate">保存</button>
+    </form>
+    {% if candidate.category == '手動範囲' %}
+    <form method="post" action="{{ endpoint }}">{{ fields('remove') }}<button name="target" value="{{ candidate.id }}">指定範囲を削除</button></form>
+    {% endif %}
+    {% endfor %}
+  </section>
+  {% endif %}
+</div>
+<div class="two-column">
+  <section class="panel">
+    <h2>作業の任意キーワード</h2>
+    <form class="stack" id="mask-keyword-form" method="post" action="{{ endpoint }}">{{ fields('keyword') }}
+      <label for="mask-keyword">語句</label>
+      <input id="mask-keyword" name="keyword" maxlength="120" required>
+      <button name="kind" value="literal">語句を追加して全ファイルを検索</button>
+    </form>
+    <form class="stack" method="post" action="{{ endpoint }}">{{ fields('keyword') }}
+      <label for="mask-pattern">正規表現（上級者向け）</label>
+      <input id="mask-pattern" name="keyword" maxlength="120" required>
+      <button name="kind" value="regex">正規表現を追加して全ファイルを検索</button>
+    </form>
+    {% if state.options.keywords %}
+    <ul class="entries">
+      {% for kind, phrase in state.options.keywords %}
+      <li><div><strong>{{ phrase }}</strong><p class="detail muted">{{ '正規表現' if kind == 'regex' else '語句' }}</p></div>
+        <form method="post" action="{{ endpoint }}">{{ fields('keyword-remove') }}<button name="target" value="{{ loop.index0 }}">削除</button></form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+  <section class="panel">
+    <h2>検出するカテゴリ</h2>
+    <form class="stack" method="post" action="{{ endpoint }}">{{ fields('categories') }}
+      <div class="mask-category-grid">
+        {% for category in categories %}<label><input type="checkbox" name="categories" value="{{ category }}" {% if category in state.options.categories %}checked{% endif %}> {{ category }}</label>{% endfor %}
+      </div>
+      <button>変更して全ファイルを再検出</button>
+    </form>
+  </section>
+</div>
+<script src="/static/mask-review.js" defer></script>
+{% endblock %}

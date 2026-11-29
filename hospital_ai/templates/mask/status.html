@@ -1,4 +1,4 @@
-<section class="panel" id="mask-status"{% if work.status in ('queued', 'running') %} hx-get="/mask/{{ work.id }}/status" hx-trigger="load delay:2s" hx-swap="outerHTML"{% endif %}>
+<section class="panel" id="mask-status"{% if work.status in ('queued', 'running') %} hx-get="/mask/{{ work.id }}/status{{ '?resume=true' if resume else '' }}" hx-trigger="load delay:1s" hx-swap="outerHTML"{% endif %}>
   {% if work.status == 'queued' %}
   <h2>処理待ち</h2><p class="muted">ページを閉じても処理は続きます。</p>
   {% elif work.status == 'running' %}
@@ -8,6 +8,11 @@
   <h2>処理できませんでした</h2><p class="issue">{{ work.error }}</p>
   {% elif work.results %}
   <h2>出力の確認</h2>
+  {% if 'groups' in work.results %}
+  <a class="mask-review-link" href="/mask/{{ work.id }}/review/{{ work.position.file if work.position else 1 }}/{{ work.position.page if work.position else 1 }}{% if work.position %}?tab={{ work.position.tab }}{% endif %}">{{ '前回のページから再開' if work.position else '確認・調整を始める' }}</a>
+  {% if work.unchecked %}<p class="issue">確認済みの印が付いていないページが{{ work.unchecked }}件あります。出力の前に、すべてのページを確認してください。</p>{% endif %}
+  {% if work.keyword_timeouts %}<p class="issue">正規表現が時間内に完了しなかったページが{{ work.keyword_timeouts }}件あります。</p>{% endif %}
+  {% else %}<p class="notice">確認・調整を使うには、下のボタンから登録済みの資料を再検出してください。</p>{% endif %}
   <p>{{ work.file_count }}ファイル・{{ work.page_count }}ページ・置換リスト{{ work.results.replacements | length }}件</p>
   {% if not work.results.replacements %}<p class="issue">置換候補は見つかりませんでした。プレビューで資料を確認してください。</p>{% endif %}
   {% if settings.development %}
@@ -20,7 +25,11 @@
     {% set number = loop.index %}
     <li>
       <div><strong>{{ file.download }}</strong>
-        {% if file.kind == 'pdf' %}
+        {% if 'groups' in work.results %}
+        <div class="mask-pages">
+          {% for entry in file.review %}<a href="/mask/{{ work.id }}/review/{{ number }}/{{ entry.number }}">{{ entry.label }}{% if file.kind == 'docx' %} {{ entry.number }}{% endif %}</a>{% endfor %}
+        </div>
+        {% elif file.kind == 'pdf' %}
         <div class="mask-pages">
           {% for page in range(1, file.pages + 1) %}<a href="/mask/{{ work.id }}/preview/{{ number }}?page={{ page }}">ページ {{ page }}</a>{% endfor %}
         </div>

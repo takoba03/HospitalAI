@@ -36,15 +36,22 @@ def _overlap(box, area):
     return shared / rect.get_area() if rect.get_area() else 0
 
 
-def _pdf_page(page, number, environment, mode):
-    label = f"ページ {number}"
-    dpi = environment.settings.ocr_dpi if environment else 160
+def render_page(page, dpi):
     factor = min(dpi / 72, 3700 / max(page.rect.width, page.rect.height))
     pix = page.get_pixmap(matrix=pymupdf.Matrix(factor, factor), colorspace=pymupdf.csRGB, annots=False)
-    image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+    return Image.frombytes("RGB", (pix.width, pix.height), pix.samples), factor
+
+
+def read_pdf_page(page, number, environment, mode, *, raster=None, prefer_native=False):
+    label = f"ページ {number}"
+    dpi = environment.settings.ocr_dpi if environment else 160
+    image, factor = raster or render_page(page, dpi)
     preview, scale = encode_preview(image)
     text, regions = native_text(page, factor)
     native_exists = bool(normalized(text))
+    if (mode == "auto" and prefer_native and native_exists and "\ufffd" not in text and not page.get_image_info()
+            and all(trace["type"] == 0 for trace in page.get_texttrace())):
+        return Page(number, text, "text", label, scaled_regions(regions, scale), {"reason": "表示される文字層があり、埋め込み画像なし"}, preview)
     if mode == "text" or (mode == "auto" and (not environment or not environment.hardware.primary)):
         method = "text" if native_exists else "unread"
         reason = "利用者がテキスト層を指定" if mode == "text" else "主OCRなし。テキスト層を使用"
@@ -66,7 +73,7 @@ def _pdf_page(page, number, environment, mode):
 
     # 画像内にのみ見つかった語を加える。本文に透明な文字層がある領域は重複させない。
     areas = [(pymupdf.Rect(item["bbox"]) * page.rotation_matrix) * factor for item in page.get_image_info()]
-    areas = [area for area in areas if 0.006 <= area.get_area() / (pix.width * pix.height) < 0.95]
+    areas = [area for area in areas if 0.006 <= area.get_area() / (image.width * image.height) < 0.95]
     evidence["image_regions"] = len(areas)
     if areas and not visual_blank:
         native_boxes = [pymupdf.Rect(item.bounds) for item in regions if text[item.start:item.end].strip()]
@@ -101,7 +108,7 @@ def pdf_pages(path: Path, environment, overrides, cached, progress):
                     yield cached[number]
                     continue
                 try:
-                    yield _pdf_page(document[number - 1], number, environment, overrides.get(number, "auto"))
+                    yield read_pdf_page(document[number - 1], number, environment, overrides.get(number, "auto"))
                 except JobError:
                     raise
                 except (ValueError, RuntimeError, OSError):

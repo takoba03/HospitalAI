@@ -3,6 +3,7 @@ from functools import lru_cache
 import platform
 from typing import Callable
 
+from ..face import detect_faces
 from ..hardware import Hardware, select_hardware
 from ..jobs import JobError
 from .native import TesseractOCR, VisionOCR, WindowsOCR
@@ -54,6 +55,9 @@ class Environment:
             return self._rapid("detect", image)
         except Exception:
             return None
+
+    def faces(self, image):
+        return detect_faces(image, self)
 
     def recognize(self, image):
         if self.hardware.primary is None:

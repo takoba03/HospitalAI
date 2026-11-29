@@ -14,12 +14,23 @@
     <h2>資料を選択</h2>
     <form class="stack" method="post" action="/mask/{{ work.id }}/files" enctype="multipart/form-data">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label for="mask-files">文字を選択できるPDF・テキスト・Markdown・CSV</label>
-      <input id="mask-files" name="files" type="file" accept=".pdf,.txt,.md,.csv" multiple required>
+      <div id="mask-drop" class="mask-drop">
+        <label for="mask-files">PDF・画像・Word・テキストをドロップ、または選択</label>
+        <input id="mask-files" name="files" type="file" accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,.bmp,.heic,.docx,.txt,.md,.csv" multiple required>
+      </div>
+      <input type="hidden" name="choose_categories" value="yes">
+      <details><summary>検出カテゴリとキーワード</summary>
+        <div class="mask-category-grid">
+          {% for category in categories %}<label><input type="checkbox" name="categories" value="{{ category }}" {% if category in options.categories %}checked{% endif %}> {{ category }}</label>{% endfor %}
+        </div>
+        {% if options.keywords %}<p>本人の設定からキーワード{{ options.keywords | length }}件を使います。</p>{% endif %}
+        <p><a href="/mask/settings">本人の設定を開く</a></p>
+      </details>
       <p class="detail muted">最大{{ settings.mask_file_limit }}ファイル・1ファイル{{ settings.mask_upload_mb }}MB・合計{{ settings.mask_page_limit }}ページ</p>
       <button class="primary">登録して検出・置換する</button>
     </form>
   </section>
+  <script src="/static/mask-review.js" defer></script>
   {% else %}
   {% include 'mask/status.html' %}
   {% endif %}

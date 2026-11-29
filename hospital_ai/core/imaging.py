@@ -175,7 +175,7 @@ def _retry_split_latin_letters(image, lines, recognize):
                 line[index] = replace(token, text=words[0])
 
 
-def read_image(image, number, environment, mode, *, label=None):
+def prepare_image(image):
     image = ImageOps.exif_transpose(image)
     if image.mode in {"RGBA", "LA"} or "transparency" in image.info:
         foreground = image.convert("RGBA")
@@ -184,6 +184,12 @@ def read_image(image, number, environment, mode, *, label=None):
     else:
         image = image.convert("RGB")
     image.thumbnail((3700, 3700), Image.Resampling.LANCZOS)
+    return image
+
+
+def read_image(image, number, environment, mode, *, label=None, prepared=False):
+    if not prepared:
+        image = prepare_image(image)
     preview, scale = encode_preview(image)
     label = label or f"ページ {number}"
     if mode == "skip":

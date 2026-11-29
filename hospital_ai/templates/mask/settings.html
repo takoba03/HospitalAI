@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% block title %}本人の設定 | 情報マスキング{% endblock %}
+{% block content %}
+<a class="breadcrumb" href="/mask">← 作業一覧</a>
+<div class="intro"><div><h1>情報マスキングの設定</h1>{% if saved %}<p role="status">設定を保存しました。</p>{% endif %}</div></div>
+<div class="two-column">
+  <section class="panel">
+    <form class="stack" method="post" action="/mask/settings">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <h2>次の作業で使うカテゴリと方式</h2>
+      <p class="detail muted">文字をそのまま編集できる箇所の墨消し・白塗りはアスタリスクになります。画像上でアスタリスクを選んだ場合は代替テキストを描画します。</p>
+      {% for category in categories %}
+      <div class="mask-toolbar">
+        <label><input type="checkbox" name="categories" value="{{ category }}" {% if category in options.categories %}checked{% endif %}> {{ category }}</label>
+        <select name="method-{{ loop.index0 }}" aria-label="{{ category }}の既定の方式">
+          {% for method in ('label', 'black', 'white', 'stars') %}<option value="{{ method }}" {% if options.methods.get(category, 'label') == method %}selected{% endif %}>{{ methods[method] }}</option>{% endfor %}
+        </select>
+      </div>
+      {% endfor %}
+      <h2>任意キーワード</h2>
+      <p class="notice">キーワードの一覧には、患者氏名などの個人情報を登録しないでください。患者IDの形など、書式での登録をおすすめします。</p>
+      <label for="saved-literal">語句（1行に1件）</label>
+      <textarea id="saved-literal" name="literal" rows="4">{% for kind, value in options.keywords if kind == 'literal' %}{{ value }}{{ '\n' if not loop.last }}{% endfor %}</textarea>
+      <label for="saved-regex">正規表現（1行に1件）</label>
+      <textarea id="saved-regex" name="regex" rows="4">{% for kind, value in options.keywords if kind == 'regex' %}{{ value }}{{ '\n' if not loop.last }}{% endfor %}</textarea>
+      <button class="primary" name="action" value="save">設定を保存</button>
+    </form>
+  </section>
+  <section class="panel">
+    <h2>キーワード一覧を読み込み・書き出し</h2>
+    <a href="/mask/settings/keywords.json">JSONを書き出す</a>
+    <form class="stack" method="post" action="/mask/settings" enctype="multipart/form-data">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="keywords-file">一覧を置き換えるJSON</label>
+      <input name="file" id="keywords-file" type="file" accept=".json" required>
+      <button name="action" value="import">JSONを読み込む</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

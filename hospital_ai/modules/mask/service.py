@@ -8,8 +8,9 @@ from ...core.jobs import JobError, JobHandler
 from ...core.modules import allowed
 from ...core.storage import StorageClass
 from ...core.web import stored_user
-from .detect import replacements
-from .output import known_names, make_output
+from .detect import discover_names
+from .output import make_output, read_page, replace_text, source_pages
+from .review import build_review, new_state, page_key, preferences
 
 
 SCHEMA = """
@@ -26,6 +27,10 @@ CREATE TABLE IF NOT EXISTS mask_works (
     downloaded REAL
 );
 CREATE INDEX IF NOT EXISTS mask_works_owner ON mask_works(owner, expires);
+CREATE TABLE IF NOT EXISTS mask_preferences (
+    owner TEXT PRIMARY KEY,
+    options TEXT NOT NULL
+);
 """
 
 
@@ -53,6 +58,24 @@ def save_json(item, name, value):
 
 def load_json(item, name):
     return json.loads(item.read(name))
+
+
+def read_optional(item, name):
+    try:
+        return load_json(item, name)
+    except FileNotFoundError:
+        return None
+
+
+def work_state(item, job_id, conn, owner):
+    return read_optional(item, f"plan-{job_id}") or new_state(preferences(conn, owner))
+
+
+def queue_process(services, conn, work, state):
+    job = services.queue.enqueue(conn, "mask", "process", work["owner"], work["id"], priority=20)
+    save_json(services.storage.expiring(work["id"]), f"plan-{job}", state)
+    conn.execute("UPDATE mask_works SET job_id=?,updated=?,downloaded=NULL WHERE id=?", (job, time.time(), work["id"]))
+    return job
 
 
 def remove(services, conn, work, reason, request=None):
@@ -84,45 +107,79 @@ def check_job(conn, services, job):
 
 def process_files(services):
     def process(job):
-        with services.db.connect() as conn:
-            check_job(conn, services, job)
         item = services.storage.expiring(job["target"])
-        manifest = load_json(item, "inputs")
+        with services.db.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            work = check_job(conn, services, job)
+            manifest = load_json(item, "inputs")
+            state = work_state(item, job["id"], conn, work["owner"])
         inputs = manifest["files"]
+        dpi, limit = services.settings.ocr_dpi, services.settings.mask_page_limit
         names, pages = set(), 0
-        for index, source in enumerate(inputs):
-            count, found = known_names(item.read(f"input-{index}"), source["kind"], services.settings.mask_page_limit - pages)
-            names.update(found)
-            pages += count
-            source["pages"] = count
-            services.queue.progress(job["id"], index + 1, len(inputs) * 2, "読み取りと検出")
+        readings = []
+        for index, source in enumerate(inputs, 1):
+            file_pages = []
+            readings.append(file_pages)
+            raw = item.read(f"input-{index - 1}")
+            for page in source_pages(raw, source["kind"], dpi, limit - pages):
+                key = page_key(index, page.number)
+                mode = state["pages"].get(key, {}).get("mode", "auto")
+                cached = read_optional(item, f"reading-{key}")
+                reread = state["pages"].get(key, {}).pop("reread", False)
+                if cached is None or cached["mode"] != mode or reread:
+                    reading, preview = read_page(page, services.environment, mode, cached)
+                    with services.db.connect() as conn:
+                        conn.execute("BEGIN IMMEDIATE")
+                        check_job(conn, services, job)
+                        if preview:
+                            item.write(f"original-{key}", preview)
+                        save_json(item, f"reading-{key}", reading)
+                else:
+                    reading = cached
+                if "人名" in state["options"]["categories"]:
+                    names.update(discover_names(reading["text"]))
+                file_pages.append(reading)
+            pages += len(file_pages)
+            source["pages"] = len(file_pages)
+            services.queue.progress(job["id"], index, len(inputs) * 2, "読み取りと検出")
 
-        assign = replacements()
-        mapping = {}
+        reviewed, mapping, groups = build_review(readings, names, state)
         size = 0
-        for index, source in enumerate(inputs):
-            def replace_value(match):
-                label = assign(match)
-                mapping.setdefault((match.original, label), {"元の語": match.original, "代替テキスト": label, "種類": match.category})
-                return label
-
-            data = make_output(item.read(f"input-{index}"), source["kind"], services.settings.ocr_dpi, names, replace_value)
+        for index, (source, file) in enumerate(zip(inputs, reviewed), 1):
+            data = make_output(item.read(f"input-{index - 1}"), source["kind"], dpi, file, limit)
+            source["review"] = [
+                {key: reading[key] for key in ("label", "method", "number", "image", "keyword_timeouts")}
+                for reading, _ in file
+            ]
+            if source["kind"] == "docx":
+                source["text_preview"] = "\n\n".join(
+                    replace_text(reading["text"], candidates) for reading, candidates in file if not reading["image"]
+                )
             with services.db.connect() as conn:
                 conn.execute("BEGIN IMMEDIATE")
                 check_job(conn, services, job)
-                item.write(f"output-{index}", data)
+                item.write(f"output-{index - 1}", data)
+                for reading, candidates in file:
+                    save_json(item, f"candidates-{page_key(index, reading['number'])}", candidates)
             size += len(data)
-            source["download"] = f"document-{index + 1:02d}_masked.{source['kind']}"
-            services.queue.progress(job["id"], len(inputs) + index + 1, len(inputs) * 2, "置換と出力")
+            source["download"] = f"document-{index:02d}_masked.{source['kind']}"
+            services.queue.progress(job["id"], len(inputs) + index, len(inputs) * 2, "置換と出力")
 
         with services.db.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             work = check_job(conn, services, job)
-            save_json(item, "results", {"files": inputs, "replacements": list(mapping.values())})
+            save_json(item, f"plan-{job['id']}", state)
+            save_json(item, "results", {"files": inputs, "replacements": mapping, "groups": groups})
             conn.execute("UPDATE mask_works SET page_count=?,updated=?,size=? WHERE id=?",
                          (pages, time.time(), manifest["size"] + size, work["id"]))
             record(conn, "mask", "mask_exported", uid=job["uid"], target=work["id"],
                    details={"files": len(inputs), "pages": pages})
+            for old_plan in item.directory.glob("plan-*"):
+                if old_plan.name != f"plan-{job['id']}":
+                    try:
+                        old_plan.unlink()
+                    except OSError:
+                        continue
     return JobHandler("process", "情報マスキングの検出・出力", process)
 
 

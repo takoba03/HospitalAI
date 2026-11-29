@@ -107,7 +107,7 @@ def test_mask_expires_and_rejects_invalid_files(application):
     services, client = application
     login(client)
     path = new_work(client)
-    assert send_files(client, path, [("image.jpg", b"invalid")]).status_code == 400
+    assert send_files(client, path, [("image.gif", b"invalid")]).status_code == 400
     assert send_files(client, path, [("image.pdf", b"not a pdf")]).status_code == 303
     assert services.queue.step()
     assert "PDFのファイル形式を確認" in client.get(path).text

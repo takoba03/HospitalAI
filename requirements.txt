@@ -45,6 +45,7 @@ python-multipart==0.0.22
 python-pptx==1.0.2
 PyYAML==6.0.4
 rapidocr==3.9.2
+regex==2026.2.19
 requests==2.34.2
 Shapely==2.2.0
 six==1.17.0
