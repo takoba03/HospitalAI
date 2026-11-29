@@ -13,7 +13,7 @@ import pymupdf
 from hospital_ai.app import create_app
 from hospital_ai.core.config import Settings
 from hospital_ai.core.hardware import Region
-from hospital_ai.modules.mask.detect import find_matches
+from hospital_ai.modules.mask.detect import discover_names, find_matches
 from hospital_ai.modules.mask.output import make_output
 from hospital_ai.modules.mask.service import load_json
 from test_stage1 import ExampleLLM, ORIGIN, csrf, login
@@ -228,3 +228,29 @@ def test_local_entity_rules_and_overlapping_keyword():
         ("住所", "東京都千代田区丸の内1丁目1番1号"),
         ("任意キーワード", "CASE sample@example.invalid 受付"),
     ]
+
+
+def test_role_names_and_keyword_spacing(tmp_path):
+    text = "座長： 架空　汐音（見本大学）、例原　　栞\n受付の案内\n"
+    assert {"架空汐音", "例原栞"} <= discover_names(text)
+    app = start(tmp_path, SampleOCR())
+    with TestClient(app, base_url=ORIGIN) as client:
+        login(client, "check")
+        path = new_work(client)
+        assert send_files(client, path, [("program.txt", text.encode()), ("same.txt", "架空汐音".encode())]).status_code == 303
+        assert app.state.services.queue.step()
+        assert "人名A" in client.get(path + "/preview/2").text
+        review = path + "/review/1/1"
+        for phrase in ("架空汐音", "例原 栞", "該当しない語"):
+            edit(client, review, {"action": "keyword", "kind": "literal", "keyword": phrase})
+            assert app.state.services.queue.step()
+        page = client.get(review).text
+        for count in range(3):
+            assert f"・{count}件一致" in page
+        assert "例原" not in client.get(path + "/preview/1").text
+
+    roster = "座長： 架空　汐音、例原　　栞"
+    hits = [0]
+    matches = find_matches(roster, discover_names(roster), keywords=[("literal", "架空 汐音、例原 栞")], keyword_hits=hits)
+    assert hits == [1]
+    assert [(item.category, item.key) for item in matches] == [("人名", "架空汐音"), ("人名", "例原栞")]

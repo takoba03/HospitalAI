@@ -143,7 +143,7 @@ def process_files(services):
             source["pages"] = len(file_pages)
             services.queue.progress(job["id"], index, len(inputs) * 2, "読み取りと検出")
 
-        reviewed, mapping, groups = build_review(readings, names, state)
+        reviewed, mapping, groups, keyword_hits = build_review(readings, names, state)
         size = 0
         for index, (source, file) in enumerate(zip(inputs, reviewed), 1):
             data = make_output(item.read(f"input-{index - 1}"), source["kind"], dpi, file, limit)
@@ -169,7 +169,8 @@ def process_files(services):
             conn.execute("BEGIN IMMEDIATE")
             work = check_job(conn, services, job)
             save_json(item, f"plan-{job['id']}", state)
-            save_json(item, "results", {"files": inputs, "replacements": mapping, "groups": groups})
+            save_json(item, "results", {"files": inputs, "replacements": mapping, "groups": groups,
+                                       "keyword_hits": keyword_hits})
             conn.execute("UPDATE mask_works SET page_count=?,updated=?,size=? WHERE id=?",
                          (pages, time.time(), manifest["size"] + size, work["id"]))
             record(conn, "mask", "mask_exported", uid=job["uid"], target=work["id"],

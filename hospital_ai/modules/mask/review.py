@@ -83,6 +83,7 @@ def span_boxes(match, reading):
 
 def build_review(readings, names, state):
     options = state["options"]
+    keyword_hits = [0] * len(options["keywords"])
     assign = replacements()
     mapping, groups, reviewed = {}, {}, []
     for index, file in enumerate(readings, 1):
@@ -93,7 +94,8 @@ def build_review(readings, names, state):
             timeouts = []
             candidates = []
             for match in find_matches(reading["text"], names, options["categories"], options["keywords"],
-                                      ocr=reading["method"] in {"ocr", "mixed"}, keyword_timeouts=timeouts):
+                                      ocr=reading["method"] in {"ocr", "mixed"}, keyword_timeouts=timeouts,
+                                      keyword_hits=keyword_hits):
                 group = digest(f"{match.category}\0{match.key}")
                 candidate_id = digest(f"{group}:{match.start}:{match.end}")
                 setting = page.get("candidates", {}).get(candidate_id, {})
@@ -128,7 +130,7 @@ def build_review(readings, names, state):
             candidates.extend(page.get("manual", {}).values())
             reading["keyword_timeouts"] = len(timeouts)
             versions.append((reading, candidates))
-    return reviewed, list(mapping.values()), list(groups.values())
+    return reviewed, list(mapping.values()), list(groups.values()), keyword_hits
 
 
 def editable_methods(candidate, image):

@@ -1,3 +1,4 @@
+from bisect import bisect_left
 from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
@@ -40,6 +41,10 @@ ORG_SUFFIXES = ("株式会社", "有限会社", "合同会社", "大学", "附�
 ADDRESS = re.compile(r"(?:東京都|北海道|(?:大阪|京都)府|[一-龯]{2,3}県)[一-龯々ヶァ-ヶぁ-ん]{1,26}?"
                      r"[市区町村][一-龯々ヶァ-ヶぁ-ん]{1,24}?[0-9]+(?:丁目|番地?|号|[- ])"
                      r"(?:[0-9]+(?:丁目|番地?|号|[- ])?){0,4}")
+ROLE_HEADER = re.compile(r"^[ \t]*(?:座長|司会(?:者)?|講師|演者|発表者)[ \t]*:[ \t]*", re.MULTILINE)
+JAPANESE = r"[一-龯々〆ヶぁ-ゖァ-ヶ]"
+ROLE_NAME = re.compile(rf"[ \t]*({JAPANESE}{{2,12}}(?:[ \t]+{JAPANESE}{{1,8}})?)[ \t]*(?=$|[、,(/／\r\n])")
+ROLE_SEPARATOR = re.compile(r"(?:\([^)\r\n]*\)[ \t]*)?[、,/／]")
 
 
 def valid(category, value):
@@ -89,7 +94,48 @@ def entity_tokens(text):
             yield part, line.start() + offset, words
 
 
-def find_matches(text, names=(), categories=DEFAULT_CATEGORIES, keywords=(), *, ocr=False, keyword_timeouts=None):
+def keyword_pattern(phrase):
+    chunks = re.split(r"([^\S\r\n]+)", normalized(phrase))
+    parts = []
+    for index, chunk in enumerate(chunks):
+        if not chunk:
+            continue
+        if chunk.isspace():
+            between_japanese = (index > 0 and index + 1 < len(chunks)
+                                and re.search(JAPANESE + "$", chunks[index - 1])
+                                and re.match(JAPANESE, chunks[index + 1]))
+            parts.append(r"[^\S\r\n]*" if between_japanese else r"[^\S\r\n]+")
+        else:
+            gap = rf"(?<={JAPANESE})(?={JAPANESE})"
+            parts.append(r"[^\S\r\n]*".join(re.escape(piece) for piece in re.split(gap, chunk)))
+    return "".join(parts)
+
+
+def role_names(text):
+    for header in ROLE_HEADER.finditer(text):
+        start = header.end()
+        while match := ROLE_NAME.match(text, start):
+            yield match
+            separator = ROLE_SEPARATOR.match(text, match.end())
+            if separator is None:
+                break
+            start = separator.end()
+
+
+def covered_by_name_list(text, start, end, names):
+    index = bisect_left(names, start, key=lambda match: match.start)
+    cursor, count = start, 0
+    for pos in range(index, len(names)):
+        name = names[pos]
+        if name.end > end or re.search(r"[^\s、,/／]", text[cursor:name.start]):
+            break
+        cursor = name.end
+        count += 1
+    return count >= 2 and re.fullmatch(r"[\s、,/／]*", text[cursor:end]) is not None
+
+
+def find_matches(text, names=(), categories=DEFAULT_CATEGORIES, keywords=(), *, ocr=False,
+                 keyword_timeouts=None, keyword_hits=None):
     transformed, offsets = [], []
     for offset, char in enumerate(text):
         part = normalized(char)
@@ -124,6 +170,9 @@ def find_matches(text, names=(), categories=DEFAULT_CATEGORIES, keywords=(), *, 
         for match in re.finditer(pattern, scan, re.IGNORECASE | re.ASCII):
             group = int(bool(match.lastindex))
             add(category, *match.span(group), match[group])
+    if "人名" in categories:
+        for match in role_names(flat):
+            add("人名", *match.span(1), match[1])
     if "人名" in categories and names:
         patterns = [r"\s*".join(re.escape(char) for char in name) for name in sorted(names, key=lambda value: (-len(value), value))]
         for match in re.finditer("|".join(patterns), flat, re.IGNORECASE):
@@ -155,13 +204,14 @@ def find_matches(text, names=(), categories=DEFAULT_CATEGORIES, keywords=(), *, 
                             end = following.end()
                     add(category, offset + word.begin(), offset + end, part[word.begin():end])
     keyword_spans = []
-    for kind, phrase in keywords:
-        pattern = phrase if kind == "regex" else re.escape(normalized(phrase))
+    for index, (kind, phrase) in enumerate(keywords):
+        pattern = phrase if kind == "regex" else keyword_pattern(phrase)
         try:
-            keyword_spans.extend(
-                [(offsets[match.start()], offsets[match.end() - 1] + 1)
-                 for match in regex.finditer(pattern, flat, regex.IGNORECASE, timeout=0.06) if match[0].strip()]
-            )
+            spans = [(offsets[match.start()], offsets[match.end() - 1] + 1)
+                     for match in regex.finditer(pattern, flat, regex.IGNORECASE, timeout=0.06) if match[0].strip()]
+            keyword_spans.extend(spans)
+            if keyword_hits is not None:
+                keyword_hits[index] += len(spans)
         except TimeoutError:
             if keyword_timeouts is None:
                 raise
@@ -170,8 +220,10 @@ def find_matches(text, names=(), categories=DEFAULT_CATEGORIES, keywords=(), *, 
         return sorted(found, key=lambda match: match.start)
 
     # キーワードが既存の候補と部分的に重なっても、両方の範囲を覆う。
+    known_people = sorted((match for match in found if match.category == "人名"), key=lambda row: row.start)
     standalone = [Match(left, right, "任意キーワード", text[left:right],
-                        re.sub(r"\s+", "", normalized(text[left:right])).casefold()) for left, right in keyword_spans]
+                        re.sub(r"\s+", "", normalized(text[left:right])).casefold())
+                  for left, right in keyword_spans if not covered_by_name_list(text, left, right, known_people)]
     merged = []
     for match in sorted(found + standalone, key=lambda row: (row.start, -row.end, row.category == "任意キーワード")):
         if not merged or match.start >= merged[-1].end:

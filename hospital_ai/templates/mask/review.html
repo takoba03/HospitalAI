@@ -159,7 +159,7 @@
     {% if state.options.keywords %}
     <ul class="entries">
       {% for kind, phrase in state.options.keywords %}
-      <li><div><strong>{{ phrase }}</strong><p class="detail muted">{{ '正規表現' if kind == 'regex' else '語句' }}</p></div>
+      <li><div><strong>{{ phrase }}</strong><p class="detail muted">{{ '正規表現' if kind == 'regex' else '語句' }}{% if results.keyword_hits is defined %}・{{ results.keyword_hits[loop.index0] }}件一致{% endif %}</p></div>
         <form method="post" action="{{ endpoint }}">{{ fields('keyword-remove') }}<button name="target" value="{{ loop.index0 }}">削除</button></form>
       </li>
       {% endfor %}

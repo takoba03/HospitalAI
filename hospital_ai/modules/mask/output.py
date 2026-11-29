@@ -2,6 +2,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from io import BytesIO
 import math
+import unicodedata
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageSequence, TiffImagePlugin, UnidentifiedImageError
 import pymupdf
@@ -43,7 +44,7 @@ def decode_text(raw):
             value = raw.decode(encoding)
         except UnicodeDecodeError:
             continue
-        if value.strip() and all(char.isprintable() or char in "\r\n\t\f" for char in value):
+        if value.strip() and all(char.isprintable() or char in "\r\n\t\f" or unicodedata.category(char) == "Zs" for char in value):
             return value
     raise JobError("読み取れるテキストをUTF-8またはShift-JISで保存してください。")
 
