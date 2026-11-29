@@ -1,6 +1,8 @@
 from collections import Counter
+from dataclasses import replace
 from io import BytesIO
 import math
+import re
 from statistics import median
 import unicodedata
 
@@ -8,6 +10,7 @@ from PIL import Image, ImageOps
 
 from .document_types import Page, TextRegion
 from .hardware import Region
+from .jobs import JobError
 
 
 def normalized(text):
@@ -146,6 +149,32 @@ def _read_sign_regions(image, bands, environment):
     return lines, last_engine
 
 
+def _retry_split_latin_letters(image, lines, recognize):
+    # 装飾された英字が「l<」のように分割された場合だけ、周辺を含めて読み直す。
+    attempts = 0
+    for line in lines:
+        for index, token in enumerate(line):
+            match = re.fullmatch(r"[Il|]<([A-Za-z]{3,})", token.text)
+            if match is None:
+                continue
+            if attempts == 8:
+                return
+            attempts += 1
+            left, top, right, bottom = token.bounds
+            margin = max(8, round((bottom - top) * 0.23))
+            box = (max(0, math.floor(left) - margin), max(0, math.floor(top) - margin),
+                   min(image.width, math.ceil(right) + margin), min(image.height, math.ceil(bottom) + margin))
+            if box[0] >= box[2] or box[1] >= box[3]:
+                continue
+            try:
+                reread, _ = recognize(image.crop(box))
+            except JobError:
+                continue
+            words = [word.text for row in reread for word in row if word.text]
+            if len(words) == 1 and re.fullmatch(r"[A-Za-z]" + match[1], words[0], re.IGNORECASE):
+                line[index] = replace(token, text=words[0])
+
+
 def read_image(image, number, environment, mode, *, label=None):
     image = ImageOps.exif_transpose(image)
     if image.mode in {"RGBA", "LA"} or "transparency" in image.info:
@@ -168,6 +197,8 @@ def read_image(image, number, environment, mode, *, label=None):
         lines, engine = _read_sign_regions(image, detected, environment)
     else:
         lines, engine = ocr_lines(image, environment.recognize, orient=True)
+    if engine == "windows":
+        _retry_split_latin_letters(image, lines, environment.recognize)
     threshold = environment.settings.image_min_confidence
     clear = [[item for item in line if normalized(item.text) and (item.confidence is None or item.confidence >= threshold)]
              for line in lines]

@@ -180,6 +180,30 @@ def test_pdf_detection_and_image_classes(tmp_path, monkeypatch):
     assert read_image(Image.new("RGB", (800, 600), "white"), 1, fake, "auto").evidence["classification"] == "partial"
 
 
+def test_windows_image_ocr_retries_split_latin_letters(tmp_path, monkeypatch):
+    import hospital_ai.core.imaging
+
+    bounds = (18, 25, 120, 55)
+    lines = [[Region("l<odaira", bounds, None), Region("City", (135, 25, 190, 55), None)],
+             [Region("l<other", (18, 70, 120, 100), None)]]
+    monkeypatch.setattr(hospital_ai.core.imaging, "ocr_lines", lambda *args, **kwargs: (lines, "windows"))
+
+    class CroppedOCR:
+        def __init__(self):
+            self.results = iter(["Kodaira", "Unexpected"])
+
+        def read(self, image):
+            assert image.size == (118, 46)
+            return [[Region(next(self.results), (8, 8, 110, 38), None)]]
+
+    engine = CroppedOCR()
+    env = Environment(Hardware("Windows", "windows", None, "cpu"), {"windows": engine}, {}, {}, Settings(tmp_path))
+    page = read_image(Image.new("RGB", (240, 140)), 1, env, "auto")
+    assert page.text == "Kodaira City\nl<other\n"
+    assert page.regions[0].bounds == bounds
+    assert page.text[page.regions[0].start:page.regions[0].end] == "Kodaira"
+
+
 def test_no_text_region_skips_recognition(tmp_path):
     class Detector(ExampleOCR):
         def detect(self, image):
