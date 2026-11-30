@@ -55,7 +55,7 @@ class Search:
         if not ids:
             return []
         marks = ",".join("?" for _ in ids)
-        rows = conn.execute(f"SELECT c.*,s.title FROM note_chunks c JOIN note_sources s ON s.id=c.source_id "
+        rows = conn.execute(f"SELECT c.*,s.title,s.kind AS source_kind FROM note_chunks c JOIN note_sources s ON s.id=c.source_id "
                             f"WHERE c.id IN ({marks})", ids)
         chunks = {row["id"]: dict(row) for row in rows}
         return [chunks[chunk_id] for chunk_id in ids]

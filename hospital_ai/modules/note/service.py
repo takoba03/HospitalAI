@@ -17,7 +17,7 @@ from ...core.web import stored_user
 from .access import can_access
 from .evidence import highlights, parse_answer
 from .search import Search, chunks_for
-from .tables import compact, patient_rows
+from .tables import compact, coordinate_tables, csv_tables, excel_tables, patient_rows
 
 
 HERE = Path(__file__).parent
@@ -127,27 +127,81 @@ def ingest_handler(services):
     return JobHandler("ingest", "資料の取り込み", ingest)
 
 
-def answer_passages(conn, results, question):
+def table_passage(row, original, labels, cells, period=""):
+    spans = sorted({(cell.start, cell.end) for cell in cells if cell})
+    start, end = spans[0][0], max(right for _, right in spans)
+    evidence = [{"start": left, "quote": original[left:right]} for left, right in spans]
+    heading = f"集計期間: {period}\n" if period else ""
+    values = (" ".join(cell.text.split()).replace("|", "｜") if cell else "（空欄）" for cell in cells)
+    excerpt = heading + " | ".join(labels) + "\n" + " | ".join(values)
+    return excerpt, dict(row, offset_start=start, offset_end=end), original[start:end], evidence
+
+
+def page_tables(conn, row, page):
+    original = page["text"]
+    if row["source_kind"] == "csv":
+        return csv_tables(original)
+    if row["source_kind"] == "xlsx":
+        sheet = page["label"].rsplit("・A", 1)[0] + "・A"
+        first = conn.execute("SELECT number,text FROM note_pages WHERE source_id=? AND instr(label,?)=1 "
+                             "AND substr(label,length(?) + 1) GLOB '[0-9]*' ORDER BY number LIMIT 1",
+                             (row["source_id"], sheet, sheet)).fetchone()
+        if first:
+            return excel_tables(original, first["text"], page["number"] != first["number"])
+    return coordinate_tables(original, json.loads(page["regions"]))
+
+
+def prose_passages(row, excluded):
+    first, last = row["offset_start"], row["offset_end"]
+    cursor = first
+    for start, end in [*excluded, (last, last)]:
+        stop = min(start, last)
+        text = row["text"][cursor - first:stop - first] if stop > cursor else ""
+        if text.strip():
+            yield text, dict(row, offset_start=cursor), text, None
+        cursor = max(cursor, end)
+        if cursor >= last:
+            break
+
+
+def answer_passages(conn, results, question, terms=()):
     tables, prose, checked = [], [], {}
     patient_question = PATIENT_QUESTION.search(question)
+    target = compact(question).casefold()
     for row in results:
         key = row["source_id"], row["page_number"]
-        if patient_question and key not in checked:
-            page = conn.execute("SELECT text,regions FROM note_pages WHERE source_id=? AND number=?",
+        if key not in checked:
+            checked[key] = []
+            page = conn.execute("SELECT number,label,text,regions FROM note_pages WHERE source_id=? AND number=?",
                                 key).fetchone()
-            restored = patient_rows(page["text"], json.loads(page["regions"]), question) if page else None
-            checked[key] = restored is not None
-            for name, admitted, visited, period in restored or ():
-                cells = (name, admitted, visited)
-                start, end = min(cell.start for cell in cells), max(cell.end for cell in cells)
+            if page:
                 original = page["text"]
-                evidence = [{"start": cell.start, "quote": original[cell.start:cell.end]} for cell in cells]
-                heading = f"集計期間: {period}\n" if period else ""
-                excerpt = heading + "病院名 | 入院 | 外来\n" + " | ".join(compact(cell.text) for cell in cells)
-                tables.append((excerpt, dict(row, offset_start=start, offset_end=end), original[start:end], evidence))
-        if not checked.get(key):
-            prose.append((row["text"], row, row["text"], None))
-    return tables + prose
+                patient = patient_rows(original, json.loads(page["regions"]), question) if patient_question else None
+                if patient is not None:
+                    checked[key] = [(0, len(original))]
+                    for name, admitted, visited, period in patient:
+                        passage = table_passage(row, original, ("病院名", "入院", "外来"),
+                                                (name, admitted, visited), period)
+                        tables.append(((len(target) + 1, 0), passage))
+                else:
+                    for headers, records in page_tables(conn, row, page):
+                        labels = tuple(" ".join(cell.text.split()).replace("|", "｜") for cell in headers)
+                        heading_match = any(len(label) >= 2 and compact(label).casefold() in target for label in labels)
+                        for record in records:
+                            keys = [compact(cell.text).casefold() for cell in record if cell]
+                            exact = max((len(value) for value in keys if len(value) >= 2 and value in target), default=0)
+                            related = heading_match + sum(any(term in value for value in keys) for term in terms)
+                            tables.append(((exact, related), table_passage(row, original, labels, record)))
+                        if row["source_kind"] in {"xlsx", "csv"}:
+                            checked[key] = [(0, len(original))]
+                        else:
+                            checked[key].extend((cell.start, cell.end) for record in (headers, *records)
+                                                for cell in record if cell)
+                    checked[key].sort()
+        prose.extend(prose_passages(row, checked[key]))
+    tables.sort(key=lambda item: item[0], reverse=True)
+    return ([passage for rank, passage in tables if any(rank)] + prose
+            + [passage for rank, passage in tables if not any(rank)])
 
 
 def answer_handler(services):
@@ -165,18 +219,20 @@ def answer_handler(services):
             verify_job_access(conn, services, job["uid"], message["notebook_id"], "view")
             results = services.note_search.retrieve(conn, message["notebook_id"], question, vector,
                                                     services.settings.embedding_model, services.settings.retrieval_count)
-            sources = answer_passages(conn, results, question)
+            terms = {compact(term) for term in services.note_search.tokens(question) if len(term) >= 2}
+            sources = answer_passages(conn, results, question, terms)
         passages = []
         metadata = {}
         # 日本語を含む場合の余裕を持たせ、長い資料で文脈を押し出さない。
         budget = max(240, (services.settings.context_length - 1300) // 2 - len(question))
-        for number, (text, row, quote, evidence) in enumerate(sources, 1):
+        for text, row, quote, evidence in sources:
             if evidence and len(text) > budget - 36:
-                break
+                continue
             excerpt = text[:max(0, budget - 36)]
             if not excerpt.strip():
                 break
             budget -= len(excerpt) + 36
+            number = len(passages) + 1
             passages.append({"番号": number, "本文": excerpt})
             metadata[number] = {"number": number, "source": row["title"], "source_id": row["source_id"],
                                 "location": row["location"], "start": row["offset_start"],

@@ -168,6 +168,70 @@ def test_patient_table_uses_coordinates_for_model_and_citation(tmp_path):
         assert "登録された資料には該当する記載が見つかりませんでした。" in client.get(path).text
 
 
+@pytest.mark.parametrize(("filename", "question", "labels", "expected", "other"), [
+    ("ledger.png", "消耗品費の決算額は？", ("科目", "予算額", "決算額"),
+     ("消耗品費", "12,000", "9,000"), ("通信費", "3,000", "2,500")),
+    ("roster.png", "見本花子の所属と役職は？", ("職員名", "所属", "役職"),
+     ("見本花子", "総務課", "係長"), ("架空太郎", "情報課", "主任")),
+    ("ledger.csv", "消耗品費の決算額は？", ("科目", "予算額", "決算額"),
+     ("消耗品費", "12,000", "9,000"), ("通信費", "3,000", "2,500")),
+    ("ledger.xlsx", "消耗品費の決算額は？", ("科目", "予算額", "決算額"),
+     ("消耗品費", None, "9,000"), ("通信費", "3,000", "2,500")),
+])
+def test_generic_table_supplies_headers_and_target_row(tmp_path, filename, question, labels, expected, other):
+    import csv
+    from io import StringIO
+
+    class TableOCR:
+        def read(self, image):
+            return [[Region(records[y][x], (30 + 110*x, 30 + 23*y, 100 + 110*x, 44 + 23*y), 0.97)]
+                    for x in range(3) for y in range(3)]
+
+    class TableLLM(ExampleLLM):
+        def answer(self, instructions, question, passages):
+            assert passages[0]["本文"].splitlines() == [" | ".join(labels),
+                                                     " | ".join(value or "（空欄）" for value in expected)]
+            return f"{expected[0]}は{expected[-1]}です。[1]"
+
+    records = (labels, other, expected)
+    buffer = BytesIO()
+    if filename.endswith(".png"):
+        sample_image().save(buffer, format="PNG")
+    elif filename.endswith(".csv"):
+        csv_text = StringIO()
+        csv.writer(csv_text).writerows(records)
+        buffer.write(csv_text.getvalue().encode("utf-8"))
+    else:
+        from openpyxl import Workbook
+
+        book_file = Workbook()
+        book_file.active.append(("架空の決算報告書",))
+        book_file.active.append(labels)
+        for index in range(25):
+            book_file.active.append((f"科目{index}", *other[1:]))
+        book_file.active.append(expected)
+        book_file.save(buffer)
+        book_file.close()
+
+    settings = Settings(tmp_path, development=True)
+    app = create_app(settings, llm=TableLLM(), start_worker=False, environment=environment(settings, TableOCR()))
+    with TestClient(app, base_url=ORIGIN) as client:
+        login(client)
+        path = book(client)
+        file_upload(client, path, filename, buffer.getvalue())
+        queue = app.state.services.queue
+        assert queue.step()
+        assert client.post(path + "/questions", data={"question": question, "csrf": csrf(client, path)}).status_code == 200
+        assert queue.step()
+        answer = client.get(path).text
+        assert f"{expected[0]}は{expected[-1]}です。" in answer
+        url = unescape(re.search(r'href="([^\"]+)"[^>]*>\[1\] ' + re.escape(filename), answer)[1])
+        reader = client.get(url).text
+        assert any(expected[-1] in quote for quote in re.findall(r"<mark>(.*?)</mark>", reader, re.DOTALL))
+        if filename.endswith(".xlsx"):
+            assert "page=2" in url
+
+
 def test_ocr_reread_updates_page_and_index(tmp_path):
     settings = Settings(tmp_path, development=True)
     native = ExampleOCR()
