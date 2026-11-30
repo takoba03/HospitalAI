@@ -67,8 +67,7 @@ class Ollama:
     def inspect(self):
         status = self._request("/api/status", timeout=2)
         tags = self._request("/api/tags", timeout=2)
-        running = self._request("/api/ps", timeout=2)
-        return status.get("cloud", {}).get("disabled") is True, tags.get("models", []), running.get("models", [])
+        return status.get("cloud", {}).get("disabled") is True, tags.get("models", [])
 
     def _supports_answer(self, name):
         model = self._request("/api/show", {"model": name}, timeout=2)

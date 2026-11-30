@@ -22,7 +22,6 @@
       <dt>接続</dt><dd>{{ 'クラウド無効' if ollama and ollama.local else 'クラウド無効を確認できません' }}</dd>
       <dt>計算方式の設定</dt><dd>{{ settings.ollama_device }}</dd>
       <dt>起動ログの計算方式</dt><dd>{{ ollama.backend if ollama and ollama.backend else '確認できませんでした' }}</dd>
-      <dt>モデルの読み込み</dt><dd>{% if ollama and ollama.loaded %}{{ 'GPUを使用中' if ollama.uses_gpu else 'CPUで実行中' }}{% else %}読み込み中のモデルなし{% endif %}</dd>
       <dt>現在の回答用</dt><dd>{{ answer_model }}</dd>
       <dt>埋め込み用</dt><dd>{{ settings.embedding_model }}</dd>
       <dt>インストール済み</dt><dd>{{ ollama.models | join('、') if ollama and ollama.models else '確認できませんでした' }}</dd>

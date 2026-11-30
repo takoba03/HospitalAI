@@ -422,8 +422,6 @@ def test_admin_selects_installed_local_answer_model(tmp_path, monkeypatch):
             return {"cloud": {"disabled": cloud_disabled}}
         if path == "/api/tags":
             return {"models": [{"name": name} for name in models]}
-        if path == "/api/ps":
-            return {"models": []}
         if path == "/api/show":
             return models[body["model"]]
         calls.append((path, body["model"]))
@@ -439,6 +437,8 @@ def test_admin_selects_installed_local_answer_model(tmp_path, monkeypatch):
     with TestClient(app, base_url=ORIGIN) as client:
         login(client)
         page = client.get(url).text
+        assert "モデルの読み込み" not in page and "読み込み中のモデルなし" not in page
+        assert "<dt>インストール済み</dt>" in page
         assert f'<option value="{primary}" selected>' in page
         assert f'<option value="{alternate}">' in page
         for invalid in (embedding, "remote-alias", "sample:cloud", "uninstalled"):

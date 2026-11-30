@@ -63,15 +63,13 @@ def gpu_names(system):
 
 def inspect_ollama(services):
     try:
-        disabled, installed, running = services.llm.inspect()
+        disabled, installed = services.llm.inspect()
     except (JobError, AttributeError, TypeError, ValueError):
         return None
     models = installed_model_names(installed)
     candidates = services.llm.answer_candidates(installed) if disabled else []
     mode = ollama_backend(services.settings.ollama_log_path)
-    uses_gpu = any(isinstance(item, dict) and type(item.get("size_vram")) is int and item["size_vram"] > 0 for item in running)
-    return {"local": disabled, "models": models, "answer_candidates": candidates, "backend": mode,
-            "loaded": bool(running), "uses_gpu": uses_gpu}
+    return {"local": disabled, "models": models, "answer_candidates": candidates, "backend": mode}
 
 
 def _check_engine(engine, image):
