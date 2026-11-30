@@ -127,6 +127,47 @@ def test_wrapped_evidence_and_coarse_ocr_coordinates():
     assert preview_annotations([line], [], (0, len(quote))) == [{"kind": "context", "bounds": line['bounds']}]
 
 
+def test_patient_table_uses_coordinates_for_model_and_citation(tmp_path):
+    class TableOCR:
+        def read(self, image):
+            columns = (
+                ((30, 120, 30, "病院名"), (30, 145, 75, "見本さくら病院"),
+                 (30, 145, 105, "見本みどり病院"), (30, 145, 135, "見本あおぞら病院")),
+                ((190, 230, 30, "入院"), (190, 230, 75, "1,234"), (190, 230, 105, "2,345")),
+                ((285, 325, 34, "外来"), (285, 325, 76, "3,456"), (285, 325, 107, "4,567"),
+                 (285, 325, 136, "5,678")),
+            )
+            return [[Region(text, (left, y, right, y + 14), 0.97)]
+                    for column in columns for left, right, y, text in column]
+
+    class TableLLM(ExampleLLM):
+        def answer(self, instructions, question, passages):
+            assert passages == [{"番号": 1, "本文": "病院名 | 入院 | 外来\n見本みどり病院 | 2,345 | 4,567"}]
+            return "見本みどり病院は入院2,345人、外来4,567人です。[1]"
+
+    settings = Settings(tmp_path, development=True)
+    app = create_app(settings, llm=TableLLM(), start_worker=False, environment=environment(settings, TableOCR()))
+    with TestClient(app, base_url=ORIGIN) as client:
+        login(client)
+        path = book(client)
+        png = BytesIO()
+        sample_image().save(png, format="PNG")
+        file_upload(client, path, "table.png", png.getvalue())
+        queue = app.state.services.queue
+        assert queue.step()
+        assert client.post(path + "/questions", data={"question": "見本みどりの患者実績は？", "csrf": csrf(client, path)}).status_code == 200
+        assert queue.step()
+        answer = client.get(path).text
+        assert "入院2,345人、外来4,567人" in answer
+        url = unescape(re.search(r'href="([^\"]+)"[^>]*>\[1\] table.png', answer)[1])
+        reader = client.get(url).text
+        assert re.findall(r"<mark>(.*?)</mark>", reader) == ["見本みどり病院", "2,345", "4,567"]
+
+        assert client.post(path + "/questions", data={"question": "見本あおぞらの患者数は？", "csrf": csrf(client, path)}).status_code == 200
+        assert queue.step()
+        assert "登録された資料には該当する記載が見つかりませんでした。" in client.get(path).text
+
+
 def test_ocr_reread_updates_page_and_index(tmp_path):
     settings = Settings(tmp_path, development=True)
     native = ExampleOCR()

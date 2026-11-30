@@ -17,11 +17,13 @@ from ...core.web import stored_user
 from .access import can_access
 from .evidence import highlights, parse_answer
 from .search import Search, chunks_for
+from .tables import compact, patient_rows
 
 
 HERE = Path(__file__).parent
 NO_ANSWER = "登録された資料には該当する記載が見つかりませんでした。"
 CITATION = re.compile(r"\[([0-9]{1,9})\]")
+PATIENT_QUESTION = re.compile(r"患者(?:数|実績)|(?:入院|外来).{0,12}(?:何人|人数|件数|実績|何件)|入院.{0,8}外来|外来.{0,8}入院")
 
 
 def initialize(services):
@@ -125,6 +127,29 @@ def ingest_handler(services):
     return JobHandler("ingest", "資料の取り込み", ingest)
 
 
+def answer_passages(conn, results, question):
+    tables, prose, checked = [], [], {}
+    patient_question = PATIENT_QUESTION.search(question)
+    for row in results:
+        key = row["source_id"], row["page_number"]
+        if patient_question and key not in checked:
+            page = conn.execute("SELECT text,regions FROM note_pages WHERE source_id=? AND number=?",
+                                key).fetchone()
+            restored = patient_rows(page["text"], json.loads(page["regions"]), question) if page else None
+            checked[key] = restored is not None
+            for name, admitted, visited, period in restored or ():
+                cells = (name, admitted, visited)
+                start, end = min(cell.start for cell in cells), max(cell.end for cell in cells)
+                original = page["text"]
+                evidence = [{"start": cell.start, "quote": original[cell.start:cell.end]} for cell in cells]
+                heading = f"集計期間: {period}\n" if period else ""
+                excerpt = heading + "病院名 | 入院 | 外来\n" + " | ".join(compact(cell.text) for cell in cells)
+                tables.append((excerpt, dict(row, offset_start=start, offset_end=end), original[start:end], evidence))
+        if not checked.get(key):
+            prose.append((row["text"], row, row["text"], None))
+    return tables + prose
+
+
 def answer_handler(services):
     instructions = (HERE / "prompts" / "answer.txt").read_text(encoding="utf-8")
 
@@ -140,19 +165,25 @@ def answer_handler(services):
             verify_job_access(conn, services, job["uid"], message["notebook_id"], "view")
             results = services.note_search.retrieve(conn, message["notebook_id"], question, vector,
                                                     services.settings.embedding_model, services.settings.retrieval_count)
+            sources = answer_passages(conn, results, question)
         passages = []
         metadata = {}
         # 日本語を含む場合の余裕を持たせ、長い資料で文脈を押し出さない。
         budget = max(240, (services.settings.context_length - 1300) // 2 - len(question))
-        for number, row in enumerate(results, 1):
-            excerpt = row["text"][:max(0, budget - 36)]
+        for number, (text, row, quote, evidence) in enumerate(sources, 1):
+            if evidence and len(text) > budget - 36:
+                break
+            excerpt = text[:max(0, budget - 36)]
             if not excerpt.strip():
                 break
             budget -= len(excerpt) + 36
             passages.append({"番号": number, "本文": excerpt})
             metadata[number] = {"number": number, "source": row["title"], "source_id": row["source_id"],
                                 "location": row["location"], "start": row["offset_start"],
-                                "end": row["offset_start"] + len(excerpt), "page": row["page_number"], "quote": excerpt}
+                                "end": row["offset_end"] if evidence else row["offset_start"] + len(excerpt),
+                                "page": row["page_number"], "quote": quote if evidence else excerpt}
+            if evidence:
+                metadata[number]["highlights"] = evidence
 
         response = services.llm.answer(instructions, question, passages) if passages else NO_ANSWER
         response, suggestions = parse_answer(response)
@@ -170,7 +201,8 @@ def answer_handler(services):
             cleaned, used = NO_ANSWER, set()
         citations = [metadata[number] for number in sorted(used)]
         for reference in citations:
-            reference["highlights"] = highlights(reference, cleaned, suggestions.get(reference["number"], ()))
+            if "highlights" not in reference:
+                reference["highlights"] = highlights(reference, cleaned, suggestions.get(reference["number"], ()))
         with services.db.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             verify_job_access(conn, services, job["uid"], message["notebook_id"], "view")
