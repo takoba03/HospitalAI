@@ -67,7 +67,7 @@ class VisionOCR:
         return request
 
     def read(self, image):
-        from Foundation import NSMakeRange
+        from Foundation import NSDictionary, NSMakeRange
         from objc import autorelease_pool
         import re
 
@@ -75,7 +75,7 @@ class VisionOCR:
             request = self._request()
             image_bytes = png(image)
             data = self.nsdata.dataWithBytes_length_(image_bytes, len(image_bytes))
-            handler = self.handler.alloc().initWithData_options_(data, {})
+            handler = self.handler.alloc().initWithData_options_(data, NSDictionary.dictionary())
             ok, _ = handler.performRequests_error_([request], None)
             if not ok:
                 raise RuntimeError("Vision OCR failed")
