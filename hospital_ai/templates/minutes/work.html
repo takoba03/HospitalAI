@@ -69,12 +69,22 @@
     <h2>途中までの文字起こし（{{ work.transcribed }} / {{ work.chunk_count }} 区間）</h2>
     <p class="detail muted">すべての区間が終わると、修正や議事録の作成ができるようになります。</p>
     <textarea class="minutes-text" readonly aria-label="途中までの文字起こし">{{ work.partial }}</textarea>
+    {% if not work.busy and work.status != 'failed' %}
+    <form class="stack" method="post" action="/minutes/{{ work.id }}/finalize">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <p class="notice">ここまでで確定すると、区間{{ work.transcribed + 1 }}〜{{ work.chunk_count }}（{{ work.chunks[work.transcribed - 1].label.split('〜')[1] }} 以降）は文字起こししません。議事録やアクションアイテムには、それ以降の発言が含まれません。後から続きを再開することもできなくなります。</p>
+      <div class="minutes-actions"><button>ここまでで確定して次へ進む</button></div>
+    </form>
+    {% endif %}
   </section>
   {% endif %}
 
   {% if work.transcript %}
   <section class="panel stack" id="transcript">
     <h2>3. 文字起こし{% if work.transcript.edited %}（修正済み）{% endif %}</h2>
+    {% if work.transcript.partial %}
+    <p class="notice">途中で確定した文字起こしです。{{ work.transcript.partial.total }}区間のうち区間1〜{{ work.transcript.partial.done }}（{{ work.transcript.partial.until }} まで）だけを含み、それ以降の発言は含みません。</p>
+    {% endif %}
     <p class="detail muted">音声認識の結果です。誤変換を直してから議事録を作ると精度が上がります。</p>
     <form class="stack" method="post" action="/minutes/{{ work.id }}/transcript">
       <input type="hidden" name="csrf" value="{{ csrf }}">

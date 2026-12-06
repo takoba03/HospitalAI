@@ -234,6 +234,28 @@ async def pause(request: Request, key: UUID):
     return RedirectResponse(f"/minutes/{key.hex}", status_code=303)
 
 
+@router.post("/{key}/finalize")
+async def finalize(request: Request, key: UUID):
+    """中断中に、終わった区間までを文字起こしとして確定し、議事録の作成などへ進めるようにする。"""
+    await simple_form(request)
+    services = get_services(request)
+    with services.db.connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        work = owned_work(conn, request, key)
+        if busy(work) or work["stage"] != "prepared" or not 0 < work["transcribed"] < work["chunk_count"]:
+            raise HTTPException(409, "文字起こしを中断している作業だけ、途中で確定できます。")
+        item = services.storage.expiring(work["id"])
+        chunks = load_json(item, "chunks")
+        done, total = work["transcribed"], work["chunk_count"]
+        partial = {"done": done, "total": total, "until": clock(chunks[done - 1]["end"])}
+        save_json(item, "transcript", {"text": partial_transcript(item, work), "edited": False, "partial": partial})
+        save_json(item, "pause", False)
+        conn.execute("UPDATE minutes_works SET stage='transcribed',updated=? WHERE id=?", (time.time(), work["id"]))
+        record(conn, "minutes", "minutes_transcribed", uid=current_user(request).uid, target=work["id"],
+               details={"duration": round(work["duration"]), "chunks": total, "partial": done})
+    return RedirectResponse(f"/minutes/{key.hex}#transcript", status_code=303)
+
+
 @router.post("/{key}/retry")
 async def retry(request: Request, key: UUID):
     await simple_form(request)

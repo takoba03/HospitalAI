@@ -321,6 +321,43 @@ def test_pause_after_current_section_and_resume(minutes_app):
     assert client.post(path + "/pause", data={"csrf": csrf(client, path)}).status_code == 409
 
 
+def test_finalize_partial_transcript_and_make_minutes(minutes_app):
+    services, client, llm = minutes_app
+    tools = services.minutes_tools
+    original = tools.transcribe
+    login(client)
+    path = new_work(client)
+    upload(client, path)
+    # 全区間が終わる前、処理中には確定できない。
+    assert client.post(path + "/finalize", data={"csrf": csrf(client, path)}).status_code == 409
+    assert services.queue.step()
+
+    def pause_during(source, workdir, duration, hint=""):
+        client.post(path + "/pause", data={"csrf": csrf(client, path)})
+        return original(source, workdir, duration, hint)
+
+    tools.transcribe = pause_during
+    assert run_jobs(services) == 1
+    page = client.get(path).text
+    assert "ここまでで確定して次へ進む" in page and "4-A." not in page
+    reply = client.post(path + "/finalize", data={"csrf": csrf(client, path)}, follow_redirects=False)
+    assert reply.status_code == 303
+    page = client.get(path).text
+    assert "途中で確定した文字起こしです。3区間のうち区間1〜1（00:29:56 まで）" in page
+    assert "4-A." in page and "途中までの文字起こし" not in page and "文字起こしを再開する" not in page
+    assert client.post(path + "/finalize", data={"csrf": csrf(client, path)}).status_code == 409
+    assert client.post(path + "/transcribe", data={"csrf": csrf(client, path)}).status_code == 409
+    # 修正しても途中分であることは残る。
+    client.post(path + "/transcript", data={"csrf": csrf(client, path), "text": "[00:00:00] 修正した発言"})
+    assert "途中で確定した文字起こしです" in client.get(path).text
+    client.post(path + "/minutes", data={"csrf": csrf(client, path), "outputs": ["minutes"]})
+    run_jobs(services)
+    assert "00:29:56 までの途中分" in llm.calls[-1][0]
+    with services.db.connect() as conn:
+        details = conn.execute("SELECT details FROM core_audit_logs WHERE action='minutes_transcribed'").fetchone()[0]
+    assert '"partial": 1' in details or '"partial":1' in details
+
+
 def test_long_transcript_is_processed_in_sections(tmp_path):
     settings = Settings(tmp_path, modules=("minutes",), development=True, context_length=2048)
     llm = MinutesLLM()

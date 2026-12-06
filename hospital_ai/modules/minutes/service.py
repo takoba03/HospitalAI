@@ -281,10 +281,16 @@ def summarize(services):
         item = services.storage.expiring(job["target"])
         with services.db.connect() as conn:
             check_job(conn, services, job)
-        transcript = strip_times(load_json(item, "transcript")["text"])
+        stored = load_json(item, "transcript")
+        transcript = strip_times(stored["text"])
         request = read_optional(item, "minutes-request") or {}
         outputs = [name for name in OUTPUTS if name in request.get("outputs", ["minutes"])]
         guidance = request.get("guidance", "")
+        if partial := stored.get("partial"):
+            # 途中で確定した文字起こしでは、後半がないことを資料の範囲として明記させる。
+            note = (f"この文字起こしは録音の {partial['until']} までの途中分で、それ以降の発言は含まない。"
+                    "対象範囲にそのことを明記し、含まれない部分の内容を推測しない。")
+            guidance = note + ("\n" + guidance if guidance else "")
         clean_size, size = piece_size(settings, 0.3), piece_size(settings)
         total = len(pieces(transcript, clean_size)) if "cleaned" in outputs else 0
         total += sum(len(pieces(transcript, size)) + 1 for name in outputs if name != "cleaned")
