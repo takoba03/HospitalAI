@@ -79,32 +79,44 @@
     </form>
   </section>
 
-  <div class="two-column">
-    <section class="panel stack" id="minutes">
-      <h2>4-A. ローカルAIで議事録を作成</h2>
-      <p class="detail muted">このサーバーのAIで整理します。資料は院外に出ません。長い会議は区間ごとに要点をまとめてから議事録にします。</p>
-      <form class="stack" method="post" action="/minutes/{{ work.id }}/minutes">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
-        <label for="minutes-guidance">追加の指定（任意）</label>
-        <textarea id="minutes-guidance" name="guidance" rows="2" maxlength="1000" placeholder="例：決定事項を中心に短く。会議名は「医療安全管理委員会」。"></textarea>
-        <button class="primary" {% if work.busy %}disabled{% endif %}>{{ '議事録を作り直す' if work.minutes else '議事録を作成する' }}</button>
-      </form>
-      {% if work.minutes %}
-      <form class="stack" method="post" action="/minutes/{{ work.id }}/minutes/edit">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
-        <label for="minutes-text">議事録{% if work.minutes.edited %}（修正済み）{% endif %}</label>
-        <textarea id="minutes-text" class="minutes-text" name="text">{{ work.minutes.text }}</textarea>
-        <div class="minutes-actions"><button {% if work.busy %}disabled{% endif %}>修正を保存</button></div>
-      </form>
-      <form method="post" action="/minutes/{{ work.id }}/download/minutes">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
-        <button class="quiet">議事録をダウンロード（.txt）</button>
-      </form>
-      <p class="notice">AIの出力は誤りを含むことがあります。録音や文字起こしと照らして確認してください。</p>
-      {% endif %}
-    </section>
+  <section class="panel stack" id="organize">
+    <h2>4-A. ローカルAIで整理（作成する形式を選択）</h2>
+    <p class="detail muted">このサーバーのAIで整理します。資料は院外に出ません。長い会議は区間ごとに処理してからまとめます。</p>
+    <form class="stack" method="post" action="/minutes/{{ work.id }}/minutes">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <fieldset class="choice-group minutes-outputs">
+        <legend>作成する形式（複数選択可）</legend>
+        {% set chosen_outputs = work.request.outputs or ['minutes'] %}
+        {% for name, output in output_types.items() %}
+        <label><input type="checkbox" name="outputs" value="{{ name }}" {% if name in chosen_outputs %}checked{% endif %}>
+          <span><strong>{{ loop.index }}. {{ output.label }}</strong>（{{ output.skill }}）<br><span class="detail muted">{{ output.description }}</span></span></label>
+        {% endfor %}
+      </fieldset>
+      <p class="detail muted">整文は全文を書き直すため時間がかかります。整文済みのものがあれば、議事録とアクションアイテムはそれを元に作ります。</p>
+      <label for="minutes-guidance">追加の指定（任意）</label>
+      <textarea id="minutes-guidance" name="guidance" rows="2" maxlength="1000" placeholder="例：会議名は「医療安全管理委員会」。開催日は2026-12-01。">{{ work.request.guidance or '' }}</textarea>
+      <button class="primary" {% if work.busy %}disabled{% endif %}>選んだ形式を作成する</button>
+    </form>
+  </section>
 
-    <section class="panel stack" id="masked">
+  {% for name, output in output_types.items() %}{% set document = work.outputs[name] %}{% if document %}
+  <section class="panel stack" id="{{ name }}">
+    <h2>{{ output.label }}{% if document.edited %}（修正済み）{% endif %}</h2>
+    <form class="stack" method="post" action="/minutes/{{ work.id }}/output/{{ name }}/edit">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="output-{{ name }}" class="detail">本文（Markdown）</label>
+      <textarea id="output-{{ name }}" class="minutes-text" name="text">{{ document.text }}</textarea>
+      <div class="minutes-actions"><button {% if work.busy %}disabled{% endif %}>修正を保存</button></div>
+    </form>
+    <form method="post" action="/minutes/{{ work.id }}/download/{{ name }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="quiet">{{ output.label }}をダウンロード（.md）</button>
+    </form>
+    <p class="notice">AIの出力は誤りを含むことがあります。録音や文字起こしと照らして確認してください。</p>
+  </section>
+  {% endif %}{% endfor %}
+
+  <section class="panel stack" id="masked">
       <h2>4-B. 外部AI用にマスキングして出力</h2>
       <p class="detail muted">院外のAIに整理を頼む場合は、氏名などを「人名A」のような代替テキストに置き換えたファイルを使います。</p>
       <form class="stack" method="post" action="/minutes/{{ work.id }}/mask">
@@ -112,7 +124,7 @@
         <fieldset class="choice-group">
           <legend>対象</legend>
           {% for key, label in sources.items() %}
-          <label><input type="radio" name="source" value="{{ key }}" {% if (work.masked and work.masked.source == key) or (not work.masked and loop.first) %}checked{% endif %} {% if key == 'minutes' and not work.minutes %}disabled{% endif %}> {{ label }}</label>
+          <label><input type="radio" name="source" value="{{ key }}" {% if (work.masked and work.masked.source == key) or (not work.masked and loop.first) %}checked{% endif %} {% if key != 'transcript' and not work.outputs[key] %}disabled{% endif %}> {{ label }}</label>
           {% endfor %}
         </fieldset>
         <fieldset class="choice-group">
@@ -174,7 +186,6 @@
       </details>
       {% endif %}
     </section>
-  </div>
   {% endif %}
 
   <section class="panel">

@@ -214,57 +214,107 @@ def pieces(text, size):
     return result
 
 
-def piece_size(settings):
+def piece_size(settings, ratio=0.45):
     # 日本語は1文字あたり約1トークンとみなし、指示文と出力の分を残す。
-    return max(1500, int(settings.context_length * 0.45))
+    return max(1200, int(settings.context_length * ratio))
+
+
+# 出力の種類。スキル audio-transcription・meeting-minutes・action-item-extraction に対応する。
+OUTPUTS = {
+    "cleaned": {"label": "整文した文字起こし", "skill": "audio-transcription",
+                "description": "発言を省略せず、順序を保ったまま読みやすい常体の文章に整え、話題ごとに見出しを付けます。"},
+    "minutes": {"label": "議事録", "skill": "meeting-minutes",
+                "description": "開催概要・要点・議題ごとの議事内容・決定事項・継続審議・アクションアイテムの形に整理します。"},
+    "actions": {"label": "アクションアイテム", "skill": "action-item-extraction",
+                "description": "誰が・何を・いつまでに行うかを、確定と候補・要確認に分けて一覧表にします。"},
+}
+
+
+def prompt(name, guidance=""):
+    text = (PROMPTS / f"{name}.txt").read_text("utf-8")
+    if guidance:
+        text += "\n\n作成者からの追加の指定（資料ではなく作成者の指定です）：\n" + guidance
+    return text
+
+
+class Writer:
+    """長い文字起こしを区切ってローカルAIに渡す。進捗の表示と、作業が消された場合の中断も行う。"""
+
+    def __init__(self, services, job, total):
+        self.services, self.job, self.total, self.done = services, job, total, 0
+
+    def write(self, phase, instructions, material, max_tokens):
+        self.services.queue.progress(self.job["id"], self.done, self.total, phase)
+        text = self.services.llm.write(instructions, material, max_tokens=max_tokens)
+        self.done += 1
+        with self.services.db.connect() as conn:
+            check_job(conn, self.services, self.job)
+        return text
+
+
+def condense(writer, label, notes_prompt, body, size):
+    """区間ごとのメモを作り、なお長ければさらにまとめる。"""
+    parts = pieces(body, size)
+    if len(parts) == 1:
+        return {"文字起こし": parts[0]}
+    notes = [writer.write(f"{label}：区間の整理（{number}/{len(parts)}）", notes_prompt,
+                          {"区間": f"{number}/{len(parts)}", "文字起こし": part}, 1200)
+             for number, part in enumerate(parts, 1)]
+    while sum(len(note) for note in notes) > size and len(notes) > 1:
+        merged = [writer.write(f"{label}：メモの統合", notes_prompt, {"区間": "区間メモの統合", "文字起こし": group}, 1200)
+                  for group in pieces("\n\n".join(notes), size)]
+        if len(merged) >= len(notes):
+            break
+        notes = merged
+    return {"区間ごとのメモ": notes}
 
 
 def summarize(services):
-    """ローカルAIで議事録を作る。長い文字起こしは区切ってメモにし、最後にまとめる。"""
+    """ローカルAIで、選んだ形式（整文・議事録・アクションアイテム）を作る。"""
     def run(job):
+        settings = services.settings
         item = services.storage.expiring(job["target"])
         with services.db.connect() as conn:
             check_job(conn, services, job)
-        transcript = load_json(item, "transcript")["text"]
+        transcript = strip_times(load_json(item, "transcript")["text"])
         request = read_optional(item, "minutes-request") or {}
-        size = piece_size(services.settings)
-        notes_prompt = (PROMPTS / "notes.txt").read_text("utf-8")
-        final_prompt = (PROMPTS / "minutes.txt").read_text("utf-8")
-        if request.get("guidance"):
-            final_prompt += "\n作成者からの追加の指定（資料ではなく作成者の指定です）：\n" + request["guidance"]
-        body = strip_times(transcript)
-        parts = pieces(body, size)
-        if len(parts) == 1:
-            material = {"文字起こし": parts[0]}
-        else:
-            notes = []
-            total = len(parts) + 1
-            for number, part in enumerate(parts, 1):
-                services.queue.progress(job["id"], number - 1, total, f"要点の整理（{number}/{len(parts)}）")
-                notes.append(services.llm.write(notes_prompt, {"区間": f"{number}/{len(parts)}", "文字起こし": part},
-                                                max_tokens=1024))
-                with services.db.connect() as conn:
-                    check_job(conn, services, job)
-            # まとめた要点メモもなお長い場合は、さらにまとめる。
-            while sum(len(note) for note in notes) > size and len(notes) > 1:
-                merged = []
-                for group in pieces("\n\n".join(notes), size):
-                    merged.append(services.llm.write(notes_prompt, {"区間": "要点メモの統合", "文字起こし": group},
-                                                     max_tokens=1024))
-                if len(merged) >= len(notes):
-                    break
-                notes = merged
-            material = {"区間ごとの要点メモ": notes}
-        services.queue.progress(job["id"], 1, 1, "議事録の作成")
-        minutes = services.llm.write(final_prompt, material, max_tokens=2048)
+        outputs = [name for name in OUTPUTS if name in request.get("outputs", ["minutes"])]
+        guidance = request.get("guidance", "")
+        clean_size, size = piece_size(settings, 0.3), piece_size(settings)
+        total = len(pieces(transcript, clean_size)) if "cleaned" in outputs else 0
+        total += sum(len(pieces(transcript, size)) + 1 for name in outputs if name != "cleaned")
+        writer = Writer(services, job, max(total, 1))
+
+        def store(name, text):
+            with services.db.connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                work = check_job(conn, services, job)
+                save_json(item, name, {"text": text, "edited": False, "created": time.time()})
+                conn.execute("UPDATE minutes_works SET updated=? WHERE id=?", (time.time(), work["id"]))
+
+        if "cleaned" in outputs:
+            parts = pieces(transcript, clean_size)
+            instructions = prompt("cleaned", guidance)
+            # 整文は省略しない処理なので、区間ごとに整えた結果をそのままつなぐ。
+            cleaned = "\n\n".join(
+                writer.write(f"文字起こしの整文（{number}/{len(parts)}）", instructions,
+                             {"区間": f"{number}/{len(parts)}", "文字起こし": part}, int(settings.context_length * 0.45))
+                for number, part in enumerate(parts, 1))
+            store("cleaned", cleaned)
+        # 整文済みのものがあれば、議事録とアクションアイテムはそれを元にする（スキルの推奨どおり）。
+        cleaned = read_optional(item, "cleaned")
+        source = cleaned["text"] if cleaned else transcript
+        if "minutes" in outputs:
+            material = condense(writer, "議事録", prompt("minutes_notes"), source, size)
+            store("minutes", writer.write("議事録の作成", prompt("minutes", guidance), material, 2400))
+        if "actions" in outputs:
+            material = condense(writer, "アクションアイテム", prompt("actions_notes"), source, size)
+            store("actions", writer.write("アクションアイテムの一覧化", prompt("actions", guidance), material, 2000))
         with services.db.connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
             work = check_job(conn, services, job)
-            save_json(item, "minutes", {"text": minutes, "edited": False, "created": time.time()})
-            conn.execute("UPDATE minutes_works SET updated=? WHERE id=?", (time.time(), work["id"]))
             record(conn, "minutes", "minutes_summarized", uid=job["uid"], target=work["id"],
-                   details={"pieces": len(parts)})
-    return JobHandler("summarize", "議事録の作成（ローカルAI）", run)
+                   details={"outputs": outputs, "steps": writer.done})
+    return JobHandler("summarize", "文字起こしの整理（ローカルAI）", run)
 
 
 def work_key(value):

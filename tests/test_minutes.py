@@ -61,7 +61,15 @@ class MinutesLLM(ExampleLLM):
 
     def write(self, instructions, material, *, max_tokens=1536):
         self.calls.append((instructions, material))
-        return "■会議名\n医療安全管理委員会\n■決定事項\n手順書を改訂する"
+        if "audio-transcription" in instructions:
+            return "## 報告\n" + material["文字起こし"].replace("さんが", "氏が")
+        if "action-item-extraction" in instructions:
+            if "区間" in material:
+                return "手順書を改訂する｜記載なし"
+            return "# アクションアイテム一覧\n| A-01 | 手順書を改訂する | 記載なし | 次回会議まで |"
+        if "区間" in material:
+            return "【決定事項】手順書を改訂する"
+        return "# 委員会議事録\n## 4. 決定事項\n手順書を改訂する"
 
 
 @pytest.fixture
@@ -163,12 +171,30 @@ def test_upload_convert_transcribe_minutes_and_mask(minutes_app):
     reply = client.post(path + "/transcript", data={"csrf": token, "text": "[00:00:00] 山田太郎さんが報告した。\n[00:00:05] 佐藤先生が了承した。"},
                         follow_redirects=False)
     assert reply.status_code == 303
-    reply = client.post(path + "/minutes", data={"csrf": token, "guidance": "短く"}, follow_redirects=False)
+    assert client.post(path + "/minutes", data={"csrf": token}, follow_redirects=False).status_code == 400
+    reply = client.post(path + "/minutes", data={"csrf": token, "guidance": "短く", "outputs": ["minutes"]},
+                        follow_redirects=False)
     assert reply.status_code == 303
     assert run_jobs(services) == 1
     instructions, material = llm.calls[-1]
-    assert "短く" in instructions and material == {"文字起こし": "山田太郎さんが報告した。\n佐藤先生が了承した。"}
-    assert "手順書を改訂する" in client.get(path).text
+    assert "meeting-minutes" in instructions and "短く" in instructions
+    assert material == {"文字起こし": "山田太郎さんが報告した。\n佐藤先生が了承した。"}
+    page = client.get(path).text
+    assert "# 委員会議事録" in page and "アクションアイテム一覧" not in page
+
+    # 整文を選ぶと、議事録・アクションアイテムは整文した本文から作る。
+    llm.calls.clear()
+    reply = client.post(path + "/minutes", data={"csrf": token, "outputs": ["cleaned", "actions"]}, follow_redirects=False)
+    assert reply.status_code == 303 and run_jobs(services) == 1
+    assert ["audio-transcription" in call[0] for call in llm.calls] == [True, False]
+    assert llm.calls[1][1] == {"文字起こし": "## 報告\n山田太郎氏が報告した。\n佐藤先生が了承した。"}
+    page = client.get(path).text
+    assert "山田太郎氏が報告した。" in page and "| A-01 | 手順書を改訂する |" in page and "# 委員会議事録" in page
+    actions = client.post(path + "/download/actions", data={"csrf": token})
+    assert actions.headers["content-disposition"] == 'attachment; filename="actions.md"'
+    reply = client.post(path + "/output/cleaned/edit", data={"csrf": token, "text": "## 報告\n山田太郎氏が報告した。"},
+                        follow_redirects=False)
+    assert reply.status_code == 303
 
     reply = client.post(path + "/mask", data={"csrf": token, "source": "transcript", "surnames": "keep",
                                               "categories": ["人名", "電話番号"]}, follow_redirects=False)
@@ -186,9 +212,10 @@ def test_upload_convert_transcribe_minutes_and_mask(minutes_app):
     restored = client.post(path + "/restore", data={"csrf": token, "text": "■決定事項\n人名Aが報告した。"})
     assert "山田太郎が報告した。" in restored.text
 
-    reply = client.post(path + "/mask", data={"csrf": token, "source": "minutes", "surnames": "mask",
+    reply = client.post(path + "/mask", data={"csrf": token, "source": "cleaned", "surnames": "mask",
                                               "categories": ["人名"]}, follow_redirects=False)
     assert reply.status_code == 303
+    assert "人名A氏が報告した。" in client.get(path).text
 
     with services.db.connect() as conn:
         actions = [row["action"] for row in conn.execute("SELECT action FROM core_audit_logs WHERE module='minutes' ORDER BY id")]
@@ -256,3 +283,30 @@ def test_failed_transcription_can_resume(minutes_app):
     assert reply.status_code == 303
     assert run_jobs(services) == 2
     assert re.search(r"3\. 文字起こし", client.get(path).text)
+
+
+def test_long_transcript_is_processed_in_sections(tmp_path):
+    settings = Settings(tmp_path, modules=("minutes",), development=True, context_length=2048)
+    llm = MinutesLLM()
+    app = create_app(settings, llm=llm, start_worker=False, environment=environment(settings))
+    with TestClient(app, base_url=ORIGIN) as client:
+        services = app.state.services
+        services.minutes_tools = FakeTools(duration=600.0)
+        login(client)
+        path = new_work(client)
+        upload(client, path)
+        run_jobs(services)
+        lines = [f"[00:{number // 60:02d}:{number % 60:02d}] 発言{number:03d}" + "あ" * 60 for number in range(50)]
+        token = csrf(client, path)
+        client.post(path + "/transcript", data={"csrf": token, "text": "\n".join(lines)})
+        client.post(path + "/minutes", data={"csrf": token, "outputs": ["cleaned", "minutes", "actions"]})
+        run_jobs(services)
+        cleaned = [call for call in llm.calls if "audio-transcription" in call[0]]
+        assert len(cleaned) == 3 and all(len(call[1]["文字起こし"]) <= 1200 for call in cleaned)
+        assert "[00:" not in cleaned[0][1]["文字起こし"]
+        # 議事録とアクションアイテムは、区間ごとのメモを作ってから1回ずつまとめる。
+        for skill in ("meeting-minutes", "action-item-extraction"):
+            calls = [call for call in llm.calls if skill in call[0]]
+            sections = [call for call in calls if "区間" in call[1]]
+            assert len(sections) >= 3 and len(calls) - len(sections) == 1
+            assert "区間ごとのメモ" in calls[-1][1]

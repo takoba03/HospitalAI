@@ -214,3 +214,5 @@ button.danger { color: #8b2720; border-color: #e9c4c0; }
 .minutes-chunks { display: grid; gap: .4rem; }
 .minutes-chunks form { display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; }
 .choice-group input[type="radio"], .mask-category-grid input[type="checkbox"] { width: auto; }
+.minutes-outputs { flex-direction: column; }
+.minutes-outputs label { display: flex; gap: .5rem; align-items: flex-start; }

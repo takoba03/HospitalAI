@@ -15,7 +15,7 @@ from ...core.web import current_user, get_services, render, verify_csrf
 from ..mask.detect import CATEGORIES
 from .audio import AUDIO_KINDS, clock
 from .masking import EXTERNAL_PROMPT, MINUTES_CATEGORIES, SURNAME_CHOICES, mask_text, parse_lines, restore_text
-from .service import STAGES, enqueue, load_json, read_optional, remove, save_json
+from .service import OUTPUTS, STAGES, enqueue, load_json, read_optional, remove, save_json
 
 
 router = APIRouter()
@@ -27,7 +27,8 @@ LEFT JOIN core_job_progress p ON p.job_id=j.id
 """
 HINT_LIMIT = 400
 TEXT_LIMIT = 400_000
-SOURCES = {"transcript": "文字起こし", "minutes": "議事録（ローカルAI）"}
+SOURCES = {"transcript": "文字起こし", **{name: output["label"] for name, output in OUTPUTS.items()}}
+DOCUMENTS = ("transcript", *OUTPUTS)
 
 
 def owned_work(conn, request, key):
@@ -49,8 +50,9 @@ def work_view(services, work):
     return dict(work, name=load_json(item, "name"), hours=hours, stage_name=STAGES.get(work["stage"], ""),
                 busy=busy(work), options=read_optional(item, "options") or {},
                 chunks=[dict(chunk, label=f"{clock(chunk['start'])}〜{clock(chunk['end'])}") for chunk in chunks],
-                transcript=read_optional(item, "transcript"), minutes=read_optional(item, "minutes"),
-                masked=read_optional(item, "masked"), length=clock(work["duration"]))
+                transcript=read_optional(item, "transcript"),
+                outputs={name: read_optional(item, name) for name in OUTPUTS},
+                request=read_optional(item, "minutes-request") or {}, masked=read_optional(item, "masked"), length=clock(work["duration"]))
 
 
 @router.get("")
@@ -102,7 +104,7 @@ def view(request: Request, key: UUID):
         work = work_view(services, owned_work(conn, request, key))
     return render(request, "minutes/work.html", work=work, settings=services.settings, kinds=AUDIO_KINDS,
                   tools=services.minutes_tools.status(), categories=CATEGORIES, defaults=MINUTES_CATEGORIES,
-                  surname_choices=SURNAME_CHOICES, sources=SOURCES)
+                  surname_choices=SURNAME_CHOICES, sources=SOURCES, output_types=OUTPUTS)
 
 
 @router.get("/{key}/status")
@@ -216,15 +218,19 @@ async def retry(request: Request, key: UUID):
 
 @router.post("/{key}/minutes")
 async def make_minutes(request: Request, key: UUID):
-    form = await simple_form(request, part=8192)
-    guidance = form.get("guidance") or ""
+    async with request.form(max_files=0, max_fields=8, max_part_size=8192) as raw:
+        verify_csrf(request, raw)
+        outputs = [name for name in OUTPUTS if name in raw.getlist("outputs")]
+        guidance = raw.get("guidance") or ""
+    if not outputs:
+        raise HTTPException(400, "作成する形式を1つ以上選んでください。")
     if not isinstance(guidance, str) or len(guidance) > 1000:
         raise HTTPException(400, "追加の指定は1000文字以内で入力してください。")
 
     def check(work, item):
         if work["stage"] != "transcribed":
-            raise HTTPException(409, "文字起こしが終わってから議事録を作成してください。")
-        save_json(item, "minutes-request", {"guidance": guidance.strip()})
+            raise HTTPException(409, "文字起こしが終わってから整理してください。")
+        save_json(item, "minutes-request", {"outputs": outputs, "guidance": guidance.strip()})
     return start_job(request, key, "summarize", check)
 
 
@@ -252,10 +258,12 @@ async def edit_transcript(request: Request, key: UUID):
     return save_text(request, key, "transcript", form.get("text"))
 
 
-@router.post("/{key}/minutes/edit")
-async def edit_minutes(request: Request, key: UUID):
+@router.post("/{key}/output/{name}/edit")
+async def edit_output(request: Request, key: UUID, name: str):
+    if name not in OUTPUTS:
+        raise HTTPException(404, "ページが見つかりません。")
     form = await simple_form(request, part=TEXT_LIMIT * 4)
-    return save_text(request, key, "minutes", form.get("text"))
+    return save_text(request, key, name, form.get("text"))
 
 
 @router.post("/{key}/mask")
@@ -307,11 +315,12 @@ async def download(request: Request, key: UUID, target: str):
             if not 1 <= number <= work["chunk_count"]:
                 raise HTTPException(404, "音声が見つかりません。")
             response = attachment(item.read(f"chunk-{number - 1:03d}"), f"audio-{number:02d}.mp3", "audio/mpeg")
-        elif target in {"transcript", "minutes"}:
+        elif target in DOCUMENTS:
             document = read_optional(item, target)
             if document is None:
                 raise HTTPException(404, "ファイルが見つかりません。")
-            response = attachment(document["text"].encode("utf-8-sig"), f"{target}.txt", "text/plain; charset=utf-8")
+            suffix = "txt" if target == "transcript" else "md"
+            response = attachment(document["text"].encode("utf-8-sig"), f"{target}.{suffix}", "text/plain; charset=utf-8")
         elif target in {"masked", "replacements"}:
             masked = read_optional(item, "masked")
             if masked is None:
