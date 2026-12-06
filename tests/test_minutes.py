@@ -386,6 +386,43 @@ def test_long_transcript_is_processed_in_sections(tmp_path):
             assert "区間ごとのメモ" in calls[-1][1]
 
 
+def test_summarize_shows_progress_and_cleaned_draft(tmp_path):
+    settings = Settings(tmp_path, modules=("minutes",), development=True, context_length=2048)
+    llm = MinutesLLM()
+    app = create_app(settings, llm=llm, start_worker=False, environment=environment(settings))
+    with TestClient(app, base_url=ORIGIN) as client:
+        services = app.state.services
+        services.minutes_tools = FakeTools(duration=600.0)
+        login(client)
+        path = new_work(client)
+        upload(client, path)
+        run_jobs(services)
+        lines = [f"[00:{number // 60:02d}:{number % 60:02d}] 発言{number:03d}" + "あ" * 60 for number in range(50)]
+        token = csrf(client, path)
+        client.post(path + "/transcript", data={"csrf": token, "text": "\n".join(lines)})
+        reply =client.post(path + "/minutes", data={"csrf": token, "outputs": ["cleaned", "minutes"]},
+                            follow_redirects=False)
+        assert reply.headers["location"].endswith("#organize")
+        seen = []
+        original = llm.write
+
+        def watch(instructions, material, *, max_tokens=1536):
+            if len(llm.calls) == 1:
+                # 2回目の呼び出し中：1区間目の整文が読め、残り時間の見積もりが出ている。
+                seen.append(client.get(path).text)
+                seen.append(client.get(path + "/status").text)
+            return original(instructions, material, max_tokens=max_tokens)
+
+        llm.write = watch
+        run_jobs(services)
+        page, status = seen
+        assert "作成途中：1 / 3 区間" in page and "発言000" in page
+        assert "進み具合は" in page and page.count('id="minutes-status"') == 1
+        assert "残り約" in status and "全体 1 / " in status
+        page = client.get(path).text
+        assert "作成途中" not in page and "整文した文字起こしをダウンロード" in page
+
+
 def test_whisper_runs_in_model_folder_and_skips_japanese_hint_on_windows(tmp_path, monkeypatch):
     from hospital_ai.modules.minutes import audio
     model = tmp_path / "モデル" / "ggml-test.bin"

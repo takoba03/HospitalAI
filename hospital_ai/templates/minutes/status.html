@@ -4,7 +4,10 @@
   <p class="muted">ページを閉じても処理は続きます。{% if work.kind == 'transcribe' %}文字起こしは区間ごとに処理し、合間に他の利用者の処理を受け付けます。{% endif %}</p>
   {% else %}
   <h2>{{ work.phase or '処理中' }}</h2>
-  {% if work.total %}<progress value="{{ work.completed }}" max="{{ work.total }}"></progress>{% endif %}
+  {% if work.total %}
+  <progress value="{{ work.completed }}" max="{{ work.total }}"></progress>
+  {% if work.kind == 'summarize' %}<p class="detail muted">全体 {{ [work.completed, work.total] | min }} / {{ work.total }} 手順が完了（ローカルAIは1手順に数十秒〜数分かかります）。ページを閉じても処理は続きます。</p>{% endif %}
+  {% endif %}
   {% endif %}
   {% if work.kind == 'transcribe' and work.chunk_count %}<p>文字起こし済み {{ work.transcribed }} / {{ work.chunk_count }} 区間</p>{% endif %}
   {% if work.kind == 'transcribe' %}

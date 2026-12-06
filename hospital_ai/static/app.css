@@ -216,3 +216,8 @@ button.danger { color: #8b2720; border-color: #e9c4c0; }
 .choice-group input[type="radio"], .mask-category-grid input[type="checkbox"] { width: auto; }
 .minutes-outputs { flex-direction: column; }
 .minutes-outputs label { display: flex; gap: .5rem; align-items: flex-start; }
+
+#minutes-status progress {
+  width: 100%;
+  height: 0.9rem;
+}

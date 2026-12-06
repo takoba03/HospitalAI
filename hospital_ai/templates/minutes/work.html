@@ -28,8 +28,10 @@
   </section>
   {% endif %}
 
-  {% if work.busy %}
+  {% if work.busy and work.kind != 'summarize' %}
   {% include 'minutes/status.html' %}
+  {% elif work.busy %}
+  <section class="panel"><p>ローカルAIで整理しています。進み具合は<a href="#organize">「4-A. ローカルAIで整理」</a>に表示しています。</p></section>
   {% elif work.status == 'failed' %}
   <section class="panel">
     <h2>処理できませんでした</h2>
@@ -116,6 +118,14 @@
       <textarea id="minutes-guidance" name="guidance" rows="2" maxlength="1000" placeholder="例：会議名は「医療安全管理委員会」。開催日は2026-12-01。">{{ work.request.guidance or '' }}</textarea>
       <button class="primary" {% if work.busy %}disabled{% endif %}>選んだ形式を作成する</button>
     </form>
+    {% if work.busy and work.kind == 'summarize' %}
+    {% include 'minutes/status.html' %}
+    {% if work.draft %}
+    <h3>整文した文字起こし（作成途中：{{ work.draft.done }} / {{ work.draft.total }} 区間）</h3>
+    <p class="detail muted">整えた区間から表示します。最新の内容はページを読み直すと表示されます。修正とダウンロードは完成後にできます。</p>
+    <textarea class="minutes-text" readonly aria-label="作成途中の整文">{{ work.draft.text }}</textarea>
+    {% endif %}
+    {% endif %}
   </section>
 
   {% for name, output in output_types.items() %}{% set document = work.outputs[name] %}{% if document %}

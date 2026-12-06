@@ -1,5 +1,6 @@
 from contextlib import contextmanager
 import json
+import math
 from pathlib import Path
 import re
 import shutil
@@ -247,8 +248,14 @@ class Writer:
 
     def __init__(self, services, job, total):
         self.services, self.job, self.total, self.done = services, job, total, 0
+        self.started = time.monotonic()
 
     def write(self, phase, instructions, material, max_tokens):
+        if self.done:
+            # ここまでの1回あたりの時間から残りを見積もる（ローカルAIは1回に数十秒〜数分かかる）。
+            average = (time.monotonic() - self.started) / self.done
+            minutes = max(1, math.ceil(average * max(self.total - self.done, 1) / 60))
+            phase += f"・残り約{minutes}分"
         self.services.queue.progress(self.job["id"], self.done, self.total, phase)
         text = self.services.llm.write(instructions, material, max_tokens=max_tokens)
         self.done += 1
@@ -309,6 +316,7 @@ def summarize(services):
         total = len(pieces(transcript, clean_size)) if "cleaned" in outputs else 0
         total += sum(len(pieces(transcript, size)) + 1 for name in outputs if name != "cleaned")
         writer = Writer(services, job, max(total, 1))
+        save_json(item, "cleaned-draft", None)
 
         def store(name, text):
             if partial:
@@ -325,11 +333,15 @@ def summarize(services):
             parts = pieces(transcript, clean_size)
             instructions = prompt("cleaned", guidance)
             # 整文は省略しない処理なので、区間ごとに整えた結果をそのままつなぐ。
-            cleaned = "\n\n".join(
-                writer.write(f"文字起こしの整文（{number}/{len(parts)}）", instructions,
-                             {"区間": f"{number}/{len(parts)}", "文字起こし": part}, int(settings.context_length * 0.45))
-                for number, part in enumerate(parts, 1))
-            store("cleaned", cleaned)
+            done = []
+            for number, part in enumerate(parts, 1):
+                done.append(writer.write(f"文字起こしの整文（{number}/{len(parts)}）", instructions,
+                                         {"区間": f"{number}/{len(parts)}", "文字起こし": part},
+                                         int(settings.context_length * 0.45)))
+                # 全体に時間がかかるため、整えた区間から画面で読めるようにする。
+                save_json(item, "cleaned-draft", {"text": "\n\n".join(done), "done": number, "total": len(parts)})
+            store("cleaned", "\n\n".join(done))
+            save_json(item, "cleaned-draft", None)
         # 整文済みのものがあれば、議事録とアクションアイテムはそれを元にする（スキルの推奨どおり）。
         cleaned = read_optional(item, "cleaned")
         source = cleaned["text"] if cleaned else transcript

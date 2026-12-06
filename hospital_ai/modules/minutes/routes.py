@@ -53,7 +53,8 @@ def work_view(services, work):
                 transcript=read_optional(item, "transcript"),
                 outputs={name: read_optional(item, name) for name in OUTPUTS},
                 request=read_optional(item, "minutes-request") or {}, masked=read_optional(item, "masked"), length=clock(work["duration"]),
-                pausing=bool(read_optional(item, "pause")), partial=partial_transcript(item, work))
+                pausing=bool(read_optional(item, "pause")), partial=partial_transcript(item, work),
+                draft=read_optional(item, "cleaned-draft"))
 
 
 def partial_transcript(item, work):
@@ -123,7 +124,8 @@ def status(request: Request, key: UUID):
         work = work_view(services, owned_work(conn, request, key))
     if not work["busy"]:
         # 処理が終わったら画面全体を読み直して、次の操作を表示する。
-        return Response(status_code=200, headers={"HX-Redirect": f"/minutes/{work['id']}"})
+        anchor = "#organize" if work["kind"] == "summarize" else ""
+        return Response(status_code=200, headers={"HX-Redirect": f"/minutes/{work['id']}{anchor}"})
     return render(request, "minutes/status.html", work=work)
 
 
@@ -188,7 +190,7 @@ async def simple_form(request, fields=4, part=4096):
         return {name: form.getlist(name) if name == "categories" else form.get(name) for name in form.keys()}
 
 
-def start_job(request, key, kind, check):
+def start_job(request, key, kind, check, anchor=""):
     services = get_services(request)
     try:
         with services.db.connect() as conn:
@@ -201,7 +203,7 @@ def start_job(request, key, kind, check):
     except JobError as exc:
         raise HTTPException(409, str(exc)) from None
     services.queue.wake.set()
-    return RedirectResponse(f"/minutes/{key.hex}", status_code=303)
+    return RedirectResponse(f"/minutes/{key.hex}{anchor}", status_code=303)
 
 
 @router.post("/{key}/transcribe")
@@ -282,7 +284,7 @@ async def make_minutes(request: Request, key: UUID):
         if work["stage"] != "transcribed":
             raise HTTPException(409, "文字起こしが終わってから整理してください。")
         save_json(item, "minutes-request", {"outputs": outputs, "guidance": guidance.strip()})
-    return start_job(request, key, "summarize", check)
+    return start_job(request, key, "summarize", check, "#organize")
 
 
 def save_text(request, key, name, value):
