@@ -21,6 +21,10 @@ ACTION_NAMES = {
     "question_asked": "質問", "grant_added": "個別閲覧許可の付与", "grant_removed": "個別閲覧許可の取消",
     "mask_created": "マスキング作業の作成", "mask_deleted": "マスキング作業の削除",
     "mask_exported": "マスキング出力の作成", "mask_downloaded": "マスキング出力のダウンロード",
+    "minutes_created": "音声作業の作成", "minutes_deleted": "音声作業の削除",
+    "minutes_prepared": "音声の変換・分割", "minutes_transcribed": "文字起こし",
+    "minutes_summarized": "議事録の作成（ローカルAI）", "minutes_masked": "外部AI用のマスキング",
+    "minutes_downloaded": "音声作業のダウンロード",
 }
 
 

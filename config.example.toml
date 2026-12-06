@@ -1,7 +1,7 @@
 # 第3段階の開発設定。架空資料を使い、127.0.0.1 で起動する。
 development = true
 data_dir = "data"
-modules = ["note", "mask", "sample"]
+modules = ["note", "mask", "minutes", "sample"]
 
 [module_access.note]
 mode = "all"
@@ -15,6 +15,29 @@ mask_work_limit = 5
 mask_file_limit = 20
 mask_upload_mb = 100
 mask_page_limit = 300
+
+[module_access.minutes]
+mode = "all"
+
+[minutes]
+# 音声文字起こし・議事録。作業は暗号化して保管し、期限が来たら削除する。
+minutes_hours = 72
+minutes_work_limit = 5
+minutes_upload_mb = 500
+minutes_max_hours = 4
+# 分割の目安（分）。前後60秒以内の無音の位置で区切る。
+minutes_segment_minutes = 30
+# コマンド名なら PATH から探す。パスは設定ファイルからの相対でも指定できる。
+ffmpeg = "ffmpeg"
+ffprobe = "ffprobe"
+whisper_cli = "whisper-cli"
+# whisper.cpp のモデル（例：ggml-large-v3-turbo.bin）。未設定なら変換・分割だけ使える。
+whisper_model = "data/whisper-models/ggml-large-v3-turbo.bin"
+# 任意。Silero VAD のモデルを置くと無音部分を飛ばし、誤認識を減らす。
+whisper_vad_model = ""
+whisper_language = "ja"
+# 0 は whisper.cpp の既定値。
+whisper_threads = 0
 
 [filemaker]
 token_ttl = 60

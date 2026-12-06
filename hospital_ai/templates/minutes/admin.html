@@ -1,0 +1,26 @@
+{% extends 'admin/base.html' %}
+{% block admin_content %}
+<section class="panel">
+  <h2>部品の状態</h2>
+  <table class="data-table">
+    <tbody>
+      <tr><th scope="row">FFmpeg / ffprobe</th><td>{{ '利用可' if tools.ffmpeg else '未検出' }} / {{ '利用可' if tools.ffprobe else '未検出' }}</td></tr>
+      <tr><th scope="row">whisper.cpp</th><td>{{ '利用可' if tools.whisper else '未検出' }}（{{ settings.whisper_cli }}）</td></tr>
+      <tr><th scope="row">文字起こしモデル</th><td>{{ '利用可' if tools.model else '未設定または未検出' }}</td></tr>
+      <tr><th scope="row">分割の目安</th><td>{{ settings.minutes_segment_minutes }}分（前後の無音で区切る）</td></tr>
+    </tbody>
+  </table>
+</section>
+<section class="panel table-scroll">
+  <h2>保管中 {{ works | length }}件</h2>
+  <table class="data-table">
+    <thead><tr><th scope="col">状態</th><th scope="col">削除予定</th><th scope="col">長さ</th><th scope="col">区間</th><th scope="col">容量</th></tr></thead>
+    <tbody>
+      {% for work in works %}
+      <tr><td>{% if work.status in ('queued','running','failed') %}{{ {'queued':'待機中','running':'処理中','failed':'エラー'}[work.status] }}{% else %}{{ stages.get(work.stage, '') }}{% endif %}</td>
+        <td>{{ work.expires | jst }}</td><td>{{ clock(work.duration) }}</td><td>{{ work.transcribed }}/{{ work.chunk_count }}</td><td>{{ (work.size / 1024 / 1024) | round(2) }} MB</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

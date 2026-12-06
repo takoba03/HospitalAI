@@ -107,7 +107,7 @@ def create_app(settings, *, llm=None, start_worker=True, environment=None):
                     response = render(request, "error.html", status_code=403, message="入口から開き直してください。")
                 length = request.headers.get("content-length", "")
                 if response is None and (not length.isascii() or not length.isdecimal() or len(length) > 10
-                                         or int(length) > settings.upload_mb * 1024**2 + 65536):
+                                         or int(length) > settings.request_mb * 1024**2 + 65536):
                     response = render(request, "error.html", status_code=413, message="送信する資料を小さくしてやり直してください。")
             if response is None:
                 response = await call_next(request)

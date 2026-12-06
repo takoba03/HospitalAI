@@ -1,0 +1,5 @@
+{% if not (tools.ffmpeg and tools.ffprobe) %}
+<p class="issue">このサーバーで FFmpeg が見つかりません。音声の変換・分割を使うには、導入手順書に従って FFmpeg を導入してください。</p>
+{% elif not (tools.whisper and tools.model) %}
+<p class="notice">文字起こし（whisper.cpp）{{ 'のモデル' if tools.whisper else '' }}が未導入です。変換・分割だけ利用できます。</p>
+{% endif %}

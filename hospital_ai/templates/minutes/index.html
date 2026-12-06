@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+{% block title %}音声文字起こし・議事録 | 院内AI基盤{% endblock %}
+{% block content %}
+<div class="intro">
+  <div><h1>音声文字起こし・議事録</h1><p class="muted">会議の音声をこのサーバー内で変換・分割・文字起こしします。音声は院外に送信しません。</p></div>
+</div>
+{% include 'minutes/tools.html' %}
+<div class="two-column">
+  <section class="panel">
+    <h2>作業一覧</h2>
+    {% if works %}
+    <ul class="entries">
+      {% for work in works %}
+      <li>
+        <div>
+          <strong><a href="/minutes/{{ work.id }}">{{ work.name }}</a></strong>
+          <p class="detail muted">{{ work.updated | jst }} 更新{% if work.duration %}・{{ work.length }}・{{ work.chunk_count }}区間{% endif %}</p>
+          <p class="detail {{ 'issue' if work.hours <= 24 else 'muted' }}">削除まで {% if work.hours < 1 %}1時間未満{% else %}約{{ work.hours | round(0, 'ceil') | int }}時間{% endif %}</p>
+        </div>
+        {% if work.status in ('queued', 'running') %}<span class="status {{ work.status }}">{{ {'queued':'待機中','running':'処理中'}[work.status] }}</span>
+        {% elif work.status == 'failed' %}<span class="status failed">エラー</span>
+        {% else %}<span class="status {{ 'done' if work.stage == 'transcribed' else '' }}">{{ work.stage_name }}</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="muted">作業はまだありません。</p>{% endif %}
+  </section>
+  <section class="panel">
+    <h2>新しい作業</h2>
+    <form class="stack" method="post" action="/minutes">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="work-name">会議名（任意）</label>
+      <input id="work-name" name="name" maxlength="80" placeholder="省略すると日時が入ります">
+      <button class="primary">作業を始める</button>
+    </form>
+    <p class="notice">同時に持てる作業は{{ settings.minutes_work_limit }}件です。作業は{{ settings.minutes_hours }}時間後に自動で削除されます。</p>
+  </section>
+</div>
+{% endblock %}

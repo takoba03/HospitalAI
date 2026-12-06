@@ -208,3 +208,9 @@ button.danger { color: #8b2720; border-color: #e9c4c0; }
   .mask-page, .mask-list { grid-area: 3 / 1; }
   .mask-sidebar { grid-area: 2 / 1; }
 }
+.minutes-text { width: 100%; min-height: 22rem; font: inherit; line-height: 1.7; padding: .7rem; border: 1px solid var(--border); border-radius: .5rem; }
+.minutes-preview { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 28rem; overflow-y: auto; border: 1px solid var(--border); border-radius: .5rem; padding: .7rem; background: #f7fafb; }
+.minutes-actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.minutes-chunks { display: grid; gap: .4rem; }
+.minutes-chunks form { display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; }
+.choice-group input[type="radio"], .mask-category-grid input[type="checkbox"] { width: auto; }

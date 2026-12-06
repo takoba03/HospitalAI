@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}復元結果 | {{ work.name }}{% endblock %}
+{% block content %}
+<a class="breadcrumb" href="/minutes/{{ work.id }}#masked">← 作業に戻る</a>
+<section class="panel stack">
+  <h1>外部AIの回答の復元</h1>
+  <p>代替テキストを元の語に戻しました（{{ count }}か所）。この画面を閉じると内容は残りません。必要な部分をコピーしてください。</p>
+  <label for="restored">復元後の本文</label>
+  <textarea id="restored" class="minutes-text" readonly>{{ restored }}</textarea>
+  <p class="notice">同じ代替テキストに複数の語が対応する場合は、最初の語に戻します。内容を必ず確認してください。</p>
+</section>
+{% endblock %}
