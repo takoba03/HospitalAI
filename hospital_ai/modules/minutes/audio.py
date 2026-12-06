@@ -4,6 +4,7 @@
 """
 from dataclasses import dataclass
 import json
+import platform
 from pathlib import Path
 import re
 import shutil
@@ -57,15 +58,16 @@ class Tools:
             "ffprobe": command_path(self.settings.ffprobe) is not None,
             "whisper": command_path(self.settings.whisper_cli) is not None,
             "model": bool(model) and Path(model).is_file(),
+            "japanese_hint": platform.system() != "Windows",
         }
 
-    def _run(self, args, *, timeout, message):
+    def _run(self, args, *, timeout, message, cwd=None):
         executable = command_path(args[0])
         if executable is None:
             raise JobError(message + "（コマンドが見つかりません。導入手順書を確認してください）")
         try:
             # 資料の内容やパスが例外メッセージに入っても画面へ出さない。
-            return subprocess.run([executable, *args[1:]], capture_output=True, timeout=timeout, check=True,
+            return subprocess.run([executable, *args[1:]], capture_output=True, timeout=timeout, check=True, cwd=cwd,
                                   stdin=subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
             raise JobError(message + "（時間内に終わりませんでした）") from None
@@ -104,16 +106,23 @@ class Tools:
         self._run([settings.ffmpeg, "-hide_banner", "-nostats", "-y", "-i", str(source), "-ac", "1", "-ar", "16000",
                    "-c:a", "pcm_s16le", str(wav)], timeout=600 + duration, message="文字起こし用の音声を準備できませんでした。")
         output = workdir / "speech"
-        args = [settings.whisper_cli, "-m", settings.whisper_model, "-f", str(wav), "-l", settings.whisper_language,
+        model = Path(settings.whisper_model)
+        if not model.name.isascii():
+            raise JobError("文字起こしのモデルのファイル名には、英数字だけを使ってください。")
+        # Windows 版の whisper.cpp は、日本語を含むモデルのパスを開けずに異常終了する。
+        # モデルのフォルダで実行し、英数字だけのファイル名で渡す。
+        args = [settings.whisper_cli, "-m", model.name, "-f", str(wav), "-l", settings.whisper_language,
                 "-oj", "-of", str(output), "-np"]
         if settings.whisper_threads:
             args += ["-t", str(settings.whisper_threads)]
         if settings.whisper_vad_model and Path(settings.whisper_vad_model).is_file():
-            args += ["--vad", "-vm", settings.whisper_vad_model]
-        if hint:
+            vad = Path(settings.whisper_vad_model)
+            args += ["--vad", "-vm", vad.name if vad.parent == model.parent else str(vad)]
+        if hint and hint_supported(hint):
             args += ["--prompt", hint]
         try:
-            self._run(args, timeout=1800 + duration * 6, message="文字起こしができませんでした。モデルと空きメモリを確認してください。")
+            self._run(args, timeout=1800 + duration * 6, cwd=model.parent,
+                      message="文字起こしができませんでした。モデルと空きメモリを確認してください。")
             try:
                 data = json.loads(output.with_suffix(".json").read_text("utf-8", errors="replace"))
             except (OSError, ValueError):
@@ -122,6 +131,11 @@ class Tools:
             wav.unlink(missing_ok=True)
             output.with_suffix(".json").unlink(missing_ok=True)
         return parse_whisper(data)
+
+
+def hint_supported(hint):
+    """Windows 版の whisper.cpp は日本語の引数を文字化けさせるため、英数字以外のヒントは渡さない。"""
+    return platform.system() != "Windows" or hint.isascii()
 
 
 def parse_silences(log):

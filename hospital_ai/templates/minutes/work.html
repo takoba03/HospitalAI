@@ -22,6 +22,7 @@
       <label for="minutes-hint">専門用語・固有名詞のヒント（任意・{{ 400 }}文字以内）</label>
       <textarea id="minutes-hint" name="hint" rows="2" maxlength="400" placeholder="例：医療安全管理委員会、インシデント、レベル3b、電子カルテ"></textarea>
       <p class="detail muted">文字起こしの変換候補として使います。誤変換しやすい用語を並べてください。</p>
+      {% if not tools.japanese_hint %}<p class="detail issue">このサーバー（Windows）の whisper.cpp は日本語のヒントを読めないため、英数字以外のヒントは使いません。</p>{% endif %}
       <button class="primary">登録して変換・分割する</button>
     </form>
   </section>

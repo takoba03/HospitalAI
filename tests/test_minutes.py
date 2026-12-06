@@ -1,4 +1,5 @@
 import csv
+from pathlib import Path
 from io import StringIO
 import re
 
@@ -31,7 +32,7 @@ class FakeTools:
         self.encoded, self.transcribed, self.hints = [], [], []
 
     def status(self):
-        return {"ffmpeg": True, "ffprobe": True, "whisper": True, "model": True}
+        return {"ffmpeg": True, "ffprobe": True, "whisper": True, "model": True, "japanese_hint": True}
 
     def duration(self, source):
         assert source.read_bytes() == b"RIFF sample audio"
@@ -310,3 +311,30 @@ def test_long_transcript_is_processed_in_sections(tmp_path):
             sections = [call for call in calls if "区間" in call[1]]
             assert len(sections) >= 3 and len(calls) - len(sections) == 1
             assert "区間ごとのメモ" in calls[-1][1]
+
+
+def test_whisper_runs_in_model_folder_and_skips_japanese_hint_on_windows(tmp_path, monkeypatch):
+    from hospital_ai.modules.minutes import audio
+    model = tmp_path / "モデル" / "ggml-test.bin"
+    model.parent.mkdir()
+    model.write_bytes(b"model")
+    settings = Settings(tmp_path, modules=("minutes",), whisper_model=str(model))
+    calls = []
+
+    def fake_run(self, args, *, timeout, message, cwd=None):
+        calls.append((args, cwd))
+        if args[0] == settings.whisper_cli:
+            (Path(args[args.index("-of") + 1]).with_suffix(".json")).write_text(
+                '{"transcription": [{"offsets": {"from": 0, "to": 1000}, "text": "了解です"}]}', "utf-8")
+
+    monkeypatch.setattr(audio.Tools, "_run", fake_run)
+    for system, expected in (("Windows", False), ("Darwin", True)):
+        monkeypatch.setattr(audio.platform, "system", lambda: system)
+        calls.clear()
+        source = tmp_path / "chunk.mp3"
+        source.write_bytes(b"MP3")
+        segments = audio.Tools(settings).transcribe(source, tmp_path, 1.0, "医療安全")
+        args, cwd = calls[-1]
+        assert segments == [{"start": 0.0, "end": 1.0, "text": "了解です"}]
+        assert args[args.index("-m") + 1] == "ggml-test.bin" and cwd == model.parent
+        assert ("--prompt" in args) is expected
