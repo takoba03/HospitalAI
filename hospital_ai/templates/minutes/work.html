@@ -64,6 +64,14 @@
   </section>
   {% endif %}
 
+  {% if work.partial is not none %}
+  <section class="panel stack" id="partial-transcript">
+    <h2>途中までの文字起こし（{{ work.transcribed }} / {{ work.chunk_count }} 区間）</h2>
+    <p class="detail muted">すべての区間が終わると、修正や議事録の作成ができるようになります。</p>
+    <textarea class="minutes-text" readonly aria-label="途中までの文字起こし">{{ work.partial }}</textarea>
+  </section>
+  {% endif %}
+
   {% if work.transcript %}
   <section class="panel stack" id="transcript">
     <h2>3. 文字起こし{% if work.transcript.edited %}（修正済み）{% endif %}</h2>

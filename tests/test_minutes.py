@@ -286,6 +286,41 @@ def test_failed_transcription_can_resume(minutes_app):
     assert re.search(r"3\. 文字起こし", client.get(path).text)
 
 
+def test_pause_after_current_section_and_resume(minutes_app):
+    services, client, _ = minutes_app
+    tools = services.minutes_tools
+    original = tools.transcribe
+    login(client)
+    path = new_work(client)
+    upload(client, path)
+    assert services.queue.step()  # 変換・分割。文字起こしは処理待ちに入る。
+    assert "この区間で中断する" in client.get(path + "/status").text
+    # 始まる前の区間は、処理待ちから外してすぐに止める。
+    reply = client.post(path + "/pause", data={"csrf": csrf(client, path)}, follow_redirects=False)
+    assert reply.status_code == 303
+    assert run_jobs(services) == 0 and "文字起こしを開始する" in client.get(path).text
+
+    def pause_during(source, workdir, duration, hint=""):
+        # 処理中の区間は最後まで文字起こししてから止める。
+        reply = client.post(path + "/pause", data={"csrf": csrf(client, path)}, follow_redirects=False)
+        assert reply.status_code == 303
+        assert "区間が終わったら中断します" in client.get(path + "/status").text
+        return original(source, workdir, duration, hint)
+
+    tools.transcribe = pause_during
+    client.post(path + "/transcribe", data={"csrf": csrf(client, path)})
+    assert run_jobs(services) == 1
+    page = client.get(path).text
+    assert "途中までの文字起こし（1 / 3 区間）" in page and "文字起こしを再開する" in page
+    assert "[00:00:00]" in page and "3. 文字起こし" not in page
+    tools.transcribe = original
+    client.post(path + "/transcribe", data={"csrf": csrf(client, path)})
+    assert run_jobs(services) == 2
+    page = client.get(path).text
+    assert "3. 文字起こし" in page and "途中までの文字起こし" not in page
+    assert client.post(path + "/pause", data={"csrf": csrf(client, path)}).status_code == 409
+
+
 def test_long_transcript_is_processed_in_sections(tmp_path):
     settings = Settings(tmp_path, modules=("minutes",), development=True, context_length=2048)
     llm = MinutesLLM()

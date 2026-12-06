@@ -13,7 +13,7 @@ from ...core.audit import record, timestamp
 from ...core.jobs import JobError
 from ...core.web import current_user, get_services, render, verify_csrf
 from ..mask.detect import CATEGORIES
-from .audio import AUDIO_KINDS, clock
+from .audio import AUDIO_KINDS, clock, transcript_text
 from .masking import EXTERNAL_PROMPT, MINUTES_CATEGORIES, SURNAME_CHOICES, mask_text, parse_lines, restore_text
 from .service import OUTPUTS, STAGES, enqueue, load_json, read_optional, remove, save_json
 
@@ -52,7 +52,16 @@ def work_view(services, work):
                 chunks=[dict(chunk, label=f"{clock(chunk['start'])}〜{clock(chunk['end'])}") for chunk in chunks],
                 transcript=read_optional(item, "transcript"),
                 outputs={name: read_optional(item, name) for name in OUTPUTS},
-                request=read_optional(item, "minutes-request") or {}, masked=read_optional(item, "masked"), length=clock(work["duration"]))
+                request=read_optional(item, "minutes-request") or {}, masked=read_optional(item, "masked"), length=clock(work["duration"]),
+                pausing=bool(read_optional(item, "pause")), partial=partial_transcript(item, work))
+
+
+def partial_transcript(item, work):
+    """中断中・処理中に、終わった区間までの文字起こしを確認できるようにする。"""
+    if work["stage"] != "prepared" or not work["transcribed"]:
+        return None
+    return transcript_text([segment for number in range(work["transcribed"])
+                            for segment in read_optional(item, f"segments-{number:03d}") or []])
 
 
 @router.get("")
@@ -202,7 +211,27 @@ async def transcribe(request: Request, key: UUID):
     def check(work, item):
         if work["stage"] != "prepared":
             raise HTTPException(409, "変換・分割が終わってから文字起こしを始めてください。")
+        save_json(item, "pause", False)
     return start_job(request, key, "transcribe", check)
+
+
+@router.post("/{key}/pause")
+async def pause(request: Request, key: UUID):
+    """文字起こしを、いま処理している区間が終わった時点で止める。"""
+    await simple_form(request)
+    services = get_services(request)
+    with services.db.connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        work = owned_work(conn, request, key)
+        if work["kind"] != "transcribe" or not busy(work):
+            raise HTTPException(409, "文字起こしの処理中ではありません。")
+        if work["status"] == "queued":
+            # まだ始まっていない区間は、処理待ちから外してすぐに止める。
+            conn.execute("UPDATE minutes_works SET job_id=NULL,updated=? WHERE id=?", (time.time(), work["id"]))
+            conn.execute("DELETE FROM core_jobs WHERE id=? AND status='queued'", (work["job_id"],))
+        else:
+            save_json(services.storage.expiring(work["id"]), "pause", True)
+    return RedirectResponse(f"/minutes/{key.hex}", status_code=303)
 
 
 @router.post("/{key}/retry")

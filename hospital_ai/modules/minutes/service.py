@@ -178,8 +178,13 @@ def transcribe_chunk(services):
             save_json(item, f"segments-{index:03d}", segments)
             done = index + 1
             conn.execute("UPDATE minutes_works SET transcribed=?,updated=? WHERE id=?", (done, time.time(), work["id"]))
+            paused = bool(read_optional(item, "pause"))
+            if paused:
+                save_json(item, "pause", False)
             if done < len(chunks):
-                enqueue(services, conn, work, "transcribe")
+                # 中断を頼まれていたら次の区間を処理待ちに入れない。「再開」で続きから処理する。
+                if not paused:
+                    enqueue(services, conn, work, "transcribe")
             else:
                 text = transcript_text([segment for number in range(len(chunks))
                                         for segment in load_json(item, f"segments-{number:03d}")])

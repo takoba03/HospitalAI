@@ -7,4 +7,15 @@
   {% if work.total %}<progress value="{{ work.completed }}" max="{{ work.total }}"></progress>{% endif %}
   {% endif %}
   {% if work.kind == 'transcribe' and work.chunk_count %}<p>文字起こし済み {{ work.transcribed }} / {{ work.chunk_count }} 区間</p>{% endif %}
+  {% if work.kind == 'transcribe' %}
+  {% if work.pausing %}
+  <p class="notice">いま処理している区間が終わったら中断します。</p>
+  {% else %}
+  <form method="post" action="/minutes/{{ work.id }}/pause">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="quiet">この区間で中断する</button>
+  </form>
+  <p class="detail muted">処理中の区間は最後まで文字起こししてから止めます。後から続きを再開できます。</p>
+  {% endif %}
+  {% endif %}
 </section>
