@@ -353,6 +353,7 @@ def test_finalize_partial_transcript_and_make_minutes(minutes_app):
     client.post(path + "/minutes", data={"csrf": csrf(client, path), "outputs": ["minutes"]})
     run_jobs(services)
     assert "00:29:56 までの途中分" in llm.calls[-1][0]
+    assert "&gt; 注：録音の 00:29:56 までの文字起こし（3区間のうち1区間）" in client.get(path).text
     with services.db.connect() as conn:
         details = conn.execute("SELECT details FROM core_audit_logs WHERE action='minutes_transcribed'").fetchone()[0]
     assert '"partial": 1' in details or '"partial":1' in details

@@ -257,17 +257,30 @@ class Writer:
         return text
 
 
+# 区間メモの出力上限。議論の多い30分前後の区間では1,200トークンを超えることがある（実録音で約1,250）。
+NOTE_TOKENS = 2048
+
+
+def note_limit(notes_prompt, size, count):
+    """メモ全体が最後のまとめの1回に収まるよう、1件あたりの文字数の目安を指示に加える。"""
+    # モデルは目安を1割ほど超えやすいため、余裕を持たせる。
+    limit = max(400, min(1500, int(size * 0.8 / count)))
+    return notes_prompt + f"\n- メモは全体で{limit}字以内にする。決定事項・対応事項・数値を優先して残し、経緯や意見は要点だけにする。"
+
+
 def condense(writer, label, notes_prompt, body, size):
     """区間ごとのメモを作り、なお長ければさらにまとめる。"""
     parts = pieces(body, size)
     if len(parts) == 1:
         return {"文字起こし": parts[0]}
-    notes = [writer.write(f"{label}：区間の整理（{number}/{len(parts)}）", notes_prompt,
-                          {"区間": f"{number}/{len(parts)}", "文字起こし": part}, 1200)
+    notes = [writer.write(f"{label}：区間の整理（{number}/{len(parts)}）", note_limit(notes_prompt, size, len(parts)),
+                          {"区間": f"{number}/{len(parts)}", "文字起こし": part}, NOTE_TOKENS)
              for number, part in enumerate(parts, 1)]
     while sum(len(note) for note in notes) > size and len(notes) > 1:
-        merged = [writer.write(f"{label}：メモの統合", notes_prompt, {"区間": "区間メモの統合", "文字起こし": group}, 1200)
-                  for group in pieces("\n\n".join(notes), size)]
+        groups = pieces("\n\n".join(notes), size)
+        merged = [writer.write(f"{label}：メモの統合", note_limit(notes_prompt, size, len(groups)),
+                               {"区間": "区間メモの統合", "文字起こし": group}, NOTE_TOKENS)
+                  for group in groups]
         if len(merged) >= len(notes):
             break
         notes = merged
@@ -286,7 +299,8 @@ def summarize(services):
         request = read_optional(item, "minutes-request") or {}
         outputs = [name for name in OUTPUTS if name in request.get("outputs", ["minutes"])]
         guidance = request.get("guidance", "")
-        if partial := stored.get("partial"):
+        partial = stored.get("partial")
+        if partial:
             # 途中で確定した文字起こしでは、後半がないことを資料の範囲として明記させる。
             note = (f"この文字起こしは録音の {partial['until']} までの途中分で、それ以降の発言は含まない。"
                     "対象範囲にそのことを明記し、含まれない部分の内容を推測しない。")
@@ -297,6 +311,10 @@ def summarize(services):
         writer = Writer(services, job, max(total, 1))
 
         def store(name, text):
+            if partial:
+                # ローカルAIが範囲を書き落としても分かるよう、冒頭に必ず注記する。
+                text = (f"> 注：録音の {partial['until']} までの文字起こし（{partial['total']}区間のうち"
+                        f"{partial['done']}区間）から作成しました。それ以降の発言は含みません。\n\n" + text)
             with services.db.connect() as conn:
                 conn.execute("BEGIN IMMEDIATE")
                 work = check_job(conn, services, job)
@@ -317,10 +335,10 @@ def summarize(services):
         source = cleaned["text"] if cleaned else transcript
         if "minutes" in outputs:
             material = condense(writer, "議事録", prompt("minutes_notes"), source, size)
-            store("minutes", writer.write("議事録の作成", prompt("minutes", guidance), material, 2400))
+            store("minutes", writer.write("議事録の作成", prompt("minutes", guidance), material, 3072))
         if "actions" in outputs:
             material = condense(writer, "アクションアイテム", prompt("actions_notes"), source, size)
-            store("actions", writer.write("アクションアイテムの一覧化", prompt("actions", guidance), material, 2000))
+            store("actions", writer.write("アクションアイテムの一覧化", prompt("actions", guidance), material, 2400))
         with services.db.connect() as conn:
             work = check_job(conn, services, job)
             record(conn, "minutes", "minutes_summarized", uid=job["uid"], target=work["id"],
